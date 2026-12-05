@@ -1,0 +1,118 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../state/app_state.dart';
+import '../format.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final s = state.settings;
+
+    Future<void> pickTime(int current, void Function(int) apply) async {
+      final t = await showTimePicker(context: context, initialTime: minuteToTimeOfDay(current));
+      if (t != null) apply(timeOfDayToMinute(t));
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(children: [
+        const _Header('Planning'),
+        ListTile(
+          leading: const Icon(Icons.wb_sunny_outlined),
+          title: const Text('Day starts'),
+          subtitle: const Text('No tasks are planned before this'),
+          trailing: Text(formatMinuteOfDay(s.dayStartMinute)),
+          onTap: () => pickTime(s.dayStartMinute, (m) {
+            if (m < s.dayEndMinute) state.updateSettings(s.copyWith(dayStartMinute: m));
+          }),
+        ),
+        ListTile(
+          leading: const Icon(Icons.nightlight_outlined),
+          title: const Text('Day ends'),
+          subtitle: const Text('No tasks are planned after this'),
+          trailing: Text(formatMinuteOfDay(s.dayEndMinute)),
+          onTap: () => pickTime(s.dayEndMinute, (m) {
+            if (m > s.dayStartMinute) state.updateSettings(s.copyWith(dayEndMinute: m));
+          }),
+        ),
+        const _Header('Alerts'),
+        ListTile(
+          leading: const Icon(Icons.notifications_none),
+          title: const Text('Default alert for new tasks'),
+          trailing: DropdownButton<int?>(
+            value: s.defaultReminderMinutes,
+            items: [
+              for (final r in {...reminderOptions, s.defaultReminderMinutes})
+                DropdownMenuItem(value: r, child: Text(reminderLabel(r))),
+            ],
+            onChanged: (v) => state.updateSettings(s.copyWith(defaultReminderMinutes: v)),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.verified_user_outlined),
+          title: const Text('Allow notifications'),
+          subtitle: const Text('Needed for deadline alerts'),
+          onTap: () async {
+            final ok = await state.requestNotificationPermission();
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(ok ? 'Notifications allowed' : 'Notifications are off — enable them in Android settings'),
+            ));
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.notification_add_outlined),
+          title: const Text('Send a test alert'),
+          onTap: state.sendTestNotification,
+        ),
+        const _Header('Data'),
+        ListTile(
+          leading: const Icon(Icons.auto_awesome_outlined),
+          title: const Text('Load demo data'),
+          subtitle: const Text('Replaces your tasks and routine with sample data'),
+          onTap: () => _confirm(context, 'Load demo data?', 'Your current tasks and routine will be replaced.',
+              () => state.loadDemoData()),
+        ),
+        ListTile(
+          leading: const Icon(Icons.delete_sweep_outlined),
+          title: const Text('Delete everything'),
+          onTap: () => _confirm(context, 'Delete everything?', 'All tasks and routines will be removed.',
+              () => state.clearAll()),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _confirm(BuildContext context, String title, String body, Future<void> Function() action) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await action();
+      if (context.mounted) Navigator.pop(context);
+    }
+  }
+}
+
+class _Header extends StatelessWidget {
+  final String text;
+  const _Header(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
+        child: Text(text, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
+      );
+}

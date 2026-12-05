@@ -1,0 +1,305 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/repository.dart';
+import '../logic/demo_data.dart';
+import '../logic/ids.dart';
+import '../logic/planner.dart';
+import '../logic/recurrence_logic.dart';
+import '../logic/reports.dart';
+import '../logic/sorting.dart';
+import '../logic/suggestions.dart';
+import '../models/app_settings.dart';
+import '../models/priority.dart';
+import '../models/recurrence.dart';
+import '../models/routine_block.dart';
+import '../models/task.dart';
+import '../services/notification_service.dart';
+
+/// What happened when a task was marked done.
+class CompletionResult {
+  /// The next copy of a recurring task, if one was created.
+  final Task? next;
+
+  /// Minutes over the estimate (0 if on time or faster).
+  final int overrunMinutes;
+
+  /// Tasks that were on time before this report but now won't be.
+  final List<Task> newlyAtRisk;
+
+  const CompletionResult({this.next, this.overrunMinutes = 0, this.newlyAtRisk = const []});
+}
+
+/// The single source of truth for the UI. Screens read from it and call its
+/// methods; they never touch storage or notifications directly.
+class AppState extends ChangeNotifier {
+  final Repository _repo;
+  final TaskNotifier _notifier;
+  final DateTime Function() _clock;
+
+  /// [clock] lets tests control "now".
+  AppState({
+    required Repository repository,
+    required TaskNotifier notifier,
+    DateTime Function()? clock,
+  })  : _repo = repository,
+        _notifier = notifier, // ignore: prefer_initializing_formals
+        _clock = clock ?? DateTime.now;
+
+  List<Task> _tasks = [];
+  List<RoutineBlock> _routines = [];
+  AppSettings _settings = const AppSettings();
+  bool _loaded = false;
+  Plan? _plan;
+  DateTime? _planBuiltAt;
+
+  DateTime get now => _clock();
+  bool get loaded => _loaded;
+  List<Task> get allTasks => List.unmodifiable(_tasks);
+  List<RoutineBlock> get routines =>
+      List.unmodifiable(List.of(_routines)..sort((a, b) => a.startMinute.compareTo(b.startMinute)));
+  AppSettings get settings => _settings;
+
+  List<Task> pendingTasks(TaskSort sort) =>
+      sortTasks(_tasks.where((t) => t.isPending).toList(), sort, now);
+
+  List<Task> get completedTasks => _tasks.where((t) => t.isDone).toList()
+    ..sort((a, b) => b.completedAt!.compareTo(a.completedAt!));
+
+  Task? taskById(String id) {
+    for (final t in _tasks) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// The current schedule. Rebuilt when data changes or a minute has passed.
+  Plan get plan {
+    final n = now;
+    if (_plan == null || _planBuiltAt == null || n.difference(_planBuiltAt!).inMinutes >= 1) {
+      _plan = _buildPlan(_tasks, n);
+      _planBuiltAt = n;
+    }
+    return _plan!;
+  }
+
+  List<DropSuggestion> get dropSuggestions =>
+      suggestDrops(tasks: _tasks, routines: _routines, settings: _settings, now: now);
+
+  PeriodReport report(ReportPeriod period, DateTime anchor) =>
+      buildReport(_tasks, period, anchor, now);
+
+  // ---------------------------------------------------------------- loading
+
+  Future<void> load() async {
+    await _notifier.init();
+    final data = await _repo.load();
+    _tasks = List.of(data.tasks);
+    _routines = List.of(data.routines);
+    _settings = data.settings;
+    _loaded = true;
+    _changed(saveTasks: false, saveRoutines: false);
+  }
+
+  /// Called every minute by the UI so times and the plan stay current.
+  void refreshClock() {
+    _plan = null;
+    notifyListeners();
+  }
+
+  Future<bool> requestNotificationPermission() => _notifier.requestPermissions();
+  Future<void> sendTestNotification() => _notifier.showTest();
+
+  // ------------------------------------------------------------------ tasks
+
+  Task newTaskDraft() => Task(
+        id: newId(),
+        title: '',
+        deadline: _defaultDeadline(),
+        estimatedMinutes: 30,
+        reminderMinutesBefore: _settings.defaultReminderMinutes,
+        createdAt: now,
+        notificationId: newNotificationId(),
+      );
+
+  Future<void> addTask({
+    required String title,
+    String notes = '',
+    required DateTime deadline,
+    required int estimatedMinutes,
+    Priority priority = Priority.medium,
+    Recurrence recurrence = Recurrence.none,
+    int? reminderMinutesBefore,
+  }) async {
+    _tasks.add(Task(
+      id: newId(),
+      title: title.trim(),
+      notes: notes.trim(),
+      deadline: deadline,
+      estimatedMinutes: estimatedMinutes,
+      priority: priority,
+      recurrence: recurrence,
+      reminderMinutesBefore: reminderMinutesBefore,
+      createdAt: now,
+      notificationId: newNotificationId(),
+    ));
+    await _changed();
+  }
+
+  /// Insert or replace (matched by id).
+  Future<void> saveTask(Task task) async {
+    final i = _tasks.indexWhere((t) => t.id == task.id);
+    if (i >= 0) {
+      _tasks[i] = task;
+    } else {
+      _tasks.add(task);
+    }
+    await _changed();
+  }
+
+  Future<void> deleteTask(String id) async {
+    _tasks.removeWhere((t) => t.id == id);
+    await _changed();
+  }
+
+  /// Mark done. [actualMinutes] is how long it really took; if it took longer
+  /// than planned, the schedule shifts and any task that now can't make its
+  /// deadline is returned in [CompletionResult.newlyAtRisk].
+  Future<CompletionResult> completeTask(String id, {int? actualMinutes}) async {
+    final t = taskById(id);
+    if (t == null) return const CompletionResult();
+    final before = plan.atRisk.map((x) => x.id).toSet();
+
+    final done = t.copyWith(
+      status: TaskStatus.done,
+      completedAt: now,
+      actualMinutes: actualMinutes ?? t.plannedMinutes,
+    );
+    _replace(done);
+    var next = nextOccurrence(done, now);
+    // Learn from overruns: the next copy of a recurring task uses the real duration.
+    if (next != null && done.overrunMinutes > 0) {
+      next = next.copyWith(estimatedMinutes: done.actualMinutes);
+    }
+    if (next != null) _tasks.add(next);
+    await _changed();
+
+    // The plan always starts from "now", so the time lost to an overrun is
+    // already reflected. After an overrun, report everything now at risk.
+    final atRisk = plan.atRisk;
+    final newly = done.overrunMinutes > 0
+        ? atRisk
+        : atRisk.where((x) => !before.contains(x.id)).toList();
+    return CompletionResult(next: next, overrunMinutes: done.overrunMinutes, newlyAtRisk: newly);
+  }
+
+  /// "This is taking longer than expected": add [minutes] to a pending task.
+  /// Later tasks shift; returns tasks that newly can't make their deadline.
+  Future<List<Task>> addExtraTime(String id, int minutes) async {
+    final t = taskById(id);
+    if (t == null) return const [];
+    final before = plan.atRisk.map((x) => x.id).toSet();
+    _replace(t.copyWith(extraMinutes: t.extraMinutes + minutes));
+    await _changed();
+    return plan.atRisk.where((x) => !before.contains(x.id)).toList();
+  }
+
+  Future<void> postpone(String id, DateTime newDeadline) async {
+    final t = taskById(id);
+    if (t == null) return;
+    _replace(t.copyWith(deadline: newDeadline, postponedAt: [...t.postponedAt, now]));
+    await _changed();
+  }
+
+  /// Remove from the list but keep it for reports. For a recurring task only
+  /// this occurrence is removed; the next one is created.
+  Future<void> dropTask(String id) async {
+    final t = taskById(id);
+    if (t == null) return;
+    final dropped = t.copyWith(status: TaskStatus.dropped, droppedAt: now);
+    _replace(dropped);
+    final next = nextOccurrence(dropped, now);
+    if (next != null) _tasks.add(next);
+    await _changed();
+  }
+
+  /// User chose "Keep" on a drop suggestion; don't ask again for a day.
+  Future<void> keepTask(String id) async {
+    final t = taskById(id);
+    if (t == null) return;
+    _replace(t.copyWith(keptAt: now));
+    await _changed();
+  }
+
+  Future<void> reopenTask(String id) async {
+    final t = taskById(id);
+    if (t == null) return;
+    _replace(t.copyWith(status: TaskStatus.pending, completedAt: null, actualMinutes: null));
+    await _changed();
+  }
+
+  // --------------------------------------------------------------- routines
+
+  Future<void> saveRoutine(RoutineBlock r) async {
+    final i = _routines.indexWhere((x) => x.id == r.id);
+    if (i >= 0) {
+      _routines[i] = r;
+    } else {
+      _routines.add(r);
+    }
+    await _changed(saveTasks: false, saveRoutines: true);
+  }
+
+  Future<void> deleteRoutine(String id) async {
+    _routines.removeWhere((r) => r.id == id);
+    await _changed(saveTasks: false, saveRoutines: true);
+  }
+
+  // --------------------------------------------------------------- settings
+
+  Future<void> updateSettings(AppSettings s) async {
+    _settings = s;
+    await _repo.saveSettings(s);
+    await _changed(saveTasks: false);
+  }
+
+  // ------------------------------------------------------------------- demo
+
+  Future<void> loadDemoData() async {
+    _tasks = demoTasks(now);
+    _routines = demoRoutines();
+    await _changed(saveRoutines: true);
+  }
+
+  Future<void> clearAll() async {
+    _tasks = [];
+    _routines = [];
+    await _changed(saveRoutines: true);
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  Plan _buildPlan(List<Task> tasks, DateTime n) =>
+      Planner.build(tasks: tasks, routines: _routines, settings: _settings, now: n);
+
+  void _replace(Task t) {
+    final i = _tasks.indexWhere((x) => x.id == t.id);
+    if (i >= 0) _tasks[i] = t;
+  }
+
+  DateTime _defaultDeadline() {
+    final n = now;
+    return DateTime(n.year, n.month, n.day + 1, 17);
+  }
+
+  Future<void> _changed({bool saveTasks = true, bool saveRoutines = false}) async {
+    _plan = null;
+    notifyListeners();
+    if (saveTasks) await _repo.saveTasks(_tasks);
+    if (saveRoutines) await _repo.saveRoutines(_routines);
+    try {
+      await _notifier.syncAll(_tasks, now);
+    } catch (e) {
+      debugPrint('Notification sync failed: $e');
+    }
+  }
+}
