@@ -72,6 +72,9 @@ class Plan {
 /// The plan always starts from "now", so when a task takes longer than
 /// expected, every later task shifts automatically on the next rebuild.
 class Planner {
+  /// Smallest piece a task is split into.
+  static const minChunkMinutes = 15;
+
   static Plan build({
     required List<Task> tasks,
     required List<RoutineBlock> routines,
@@ -128,7 +131,8 @@ class Planner {
         final iv = free[fi];
         final from = cursor ?? iv.start;
         final available = iv.end.difference(from).inMinutes;
-        if (available <= 0) {
+        // Skip gaps too short to be useful (< 15 min) unless the rest fits.
+        if (available <= 0 || available < math.min(minChunkMinutes, remaining)) {
           fi++;
           cursor = null;
           continue;

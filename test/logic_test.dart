@@ -115,6 +115,14 @@ void main() {
       expect(plan.finishTimes[t.id], DateTime(2025, 12, 6, 9)); // 21-22 today, 08-09 tomorrow
     });
 
+    test('does not use gaps shorter than 15 minutes', () {
+      final r1 = RoutineBlock(id: 'r1', name: 'A', startMinute: 9 * 60 + 10, durationMinutes: 50);
+      final t = task('Work', deadline: now.add(const Duration(hours: 5)), minutes: 30);
+      final plan = Planner.build(tasks: [t], routines: [r1], settings: settings, now: now);
+      // 09:00-09:10 is too short, so the task starts at 10:00.
+      expect(plan.slots.firstWhere((s) => !s.isRoutine).start, DateTime(2025, 12, 5, 10));
+    });
+
     test('overdue tasks are reported separately', () {
       final t = task('Old', deadline: now.subtract(const Duration(days: 1)));
       final plan = Planner.build(tasks: [t], routines: const [], settings: settings, now: now);

@@ -55,9 +55,9 @@ class SettingsScreen extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.verified_user_outlined),
           title: const Text('Allow notifications'),
-          subtitle: const Text('Needed for deadline alerts'),
+          subtitle: const Text('Needed for deadline alerts. Also turn on "Alarms & reminders" for on-time alerts.'),
           onTap: () async {
-            final ok = await state.requestNotificationPermission();
+            final ok = await state.requestNotificationPermission(exactAlarms: true);
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text(ok ? 'Notifications allowed' : 'Notifications are off — enable them in Android settings'),

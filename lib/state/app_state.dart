@@ -90,14 +90,22 @@ class AppState extends ChangeNotifier {
 
   // ---------------------------------------------------------------- loading
 
+  /// Loads saved data first so the UI appears quickly, then sets up
+  /// notifications (timezone data is slow to load on some phones).
   Future<void> load() async {
-    await _notifier.init();
     final data = await _repo.load();
     _tasks = List.of(data.tasks);
     _routines = List.of(data.routines);
     _settings = data.settings;
     _loaded = true;
-    _changed(saveTasks: false, saveRoutines: false);
+    _plan = null;
+    notifyListeners();
+    try {
+      await _notifier.init();
+      await _notifier.syncAll(_tasks, now);
+    } catch (e) {
+      debugPrint('Notification setup failed: $e');
+    }
   }
 
   /// Called every minute by the UI so times and the plan stay current.
@@ -106,7 +114,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> requestNotificationPermission() => _notifier.requestPermissions();
+  /// Ask for notification permission. [exactAlarms] also opens Android's
+  /// "Alarms & reminders" page; only do that from a button the user tapped.
+  /// Alerts are re-scheduled afterwards so they use the new permission.
+  Future<bool> requestNotificationPermission({bool exactAlarms = false}) async {
+    final ok = await _notifier.requestPermissions(exactAlarms: exactAlarms);
+    await _notifier.syncAll(_tasks, now);
+    return ok;
+  }
   Future<void> sendTestNotification() => _notifier.showTest();
 
   // ------------------------------------------------------------------ tasks

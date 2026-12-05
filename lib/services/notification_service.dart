@@ -10,8 +10,9 @@ import '../models/task.dart';
 abstract class TaskNotifier {
   Future<void> init();
 
-  /// Ask for permission (Android 13+ notifications, Android 12+ exact alarms).
-  Future<bool> requestPermissions();
+  /// Ask for notification permission (Android 13+). With [exactAlarms], also
+  /// open the system "Alarms & reminders" page so alerts arrive on time.
+  Future<bool> requestPermissions({bool exactAlarms = false});
 
   /// Replace all scheduled alerts with ones for [tasks].
   Future<void> syncAll(List<Task> tasks, DateTime now);
@@ -23,7 +24,7 @@ class NoopNotifier implements TaskNotifier {
   @override
   Future<void> init() async {}
   @override
-  Future<bool> requestPermissions() async => true;
+  Future<bool> requestPermissions({bool exactAlarms = false}) async => true;
   @override
   Future<void> syncAll(List<Task> tasks, DateTime now) async {}
   @override
@@ -68,10 +69,10 @@ class LocalNotifier implements TaskNotifier {
   }
 
   @override
-  Future<bool> requestPermissions() async {
+  Future<bool> requestPermissions({bool exactAlarms = false}) async {
     final granted = await _android?.requestNotificationsPermission() ?? true;
     _exactAllowed = await _android?.canScheduleExactNotifications() ?? false;
-    if (!_exactAllowed) {
+    if (exactAlarms && !_exactAllowed) {
       // Opens the system "Alarms & reminders" screen. If the user says no,
       // alerts still work but may arrive a few minutes late.
       await _android?.requestExactAlarmsPermission();
