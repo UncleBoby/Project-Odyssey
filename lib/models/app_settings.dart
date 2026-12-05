@@ -11,12 +11,22 @@ class AppSettings {
   final String sortPrimary;
   final String sortSecondary;
 
+  /// "Allow splitting into chunks" pre-filled for new tasks.
+  final bool splitByDefault;
+
+  /// Smallest chunk the planner cuts a splittable task into (minutes).
+  final int minChunkMinutes;
+
+  static const chunkOptions = [15, 30, 45, 60];
+
   const AppSettings({
     this.dayStartMinute = 8 * 60,
     this.dayEndMinute = 23 * 60,
     this.defaultReminderMinutes = 30,
     this.sortPrimary = 'time',
     this.sortSecondary = 'priority',
+    this.splitByDefault = true,
+    this.minChunkMinutes = 15,
   });
 
   static const _unset = Object();
@@ -27,6 +37,8 @@ class AppSettings {
     Object? defaultReminderMinutes = _unset,
     String? sortPrimary,
     String? sortSecondary,
+    bool? splitByDefault,
+    int? minChunkMinutes,
   }) =>
       AppSettings(
         dayStartMinute: dayStartMinute ?? this.dayStartMinute,
@@ -36,6 +48,8 @@ class AppSettings {
             : defaultReminderMinutes as int?,
         sortPrimary: sortPrimary ?? this.sortPrimary,
         sortSecondary: sortSecondary ?? this.sortSecondary,
+        splitByDefault: splitByDefault ?? this.splitByDefault,
+        minChunkMinutes: minChunkMinutes ?? this.minChunkMinutes,
       );
 
   Map<String, dynamic> toJson() => {
@@ -44,6 +58,8 @@ class AppSettings {
         'defaultReminderMinutes': defaultReminderMinutes,
         'sortPrimary': sortPrimary,
         'sortSecondary': sortSecondary,
+        'splitByDefault': splitByDefault,
+        'minChunkMinutes': minChunkMinutes,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic>? j) {
@@ -56,6 +72,8 @@ class AppSettings {
           : 30,
       sortPrimary: (j['sortPrimary'] as String?) ?? 'time',
       sortSecondary: (j['sortSecondary'] as String?) ?? 'priority',
+      splitByDefault: (j['splitByDefault'] as bool?) ?? true,
+      minChunkMinutes: (j['minChunkMinutes'] as int?) ?? 15,
     );
   }
 }

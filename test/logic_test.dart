@@ -127,22 +127,31 @@ void main() {
   });
 
   group('Priority score', () {
-    test('importance 5, due now, 60 min: importance 45 + urgency 35 = 80', () {
+    test('importance 5, must start now, 60 min: importance 40 + urgency 45 = 85', () {
       final t = task('A', deadline: now.add(const Duration(minutes: 30)), minutes: 60, importance: 5);
       final b = scoreBreakdown(t, now);
-      expect(b.importance, 45);
-      expect(b.urgency, 35);
-      expect(b.total, 80);
+      expect(b.importance, 40);
+      expect(b.urgency, 45);
+      expect(b.total, 85);
     });
 
-    test('importance 3, 12 h slack, 60 min: 22.5 + 17.5 = 40', () {
+    test('importance 3, 12 h slack: 20 + 45 x (1 - 12/168)^2 = 20 + 38.8 = 59', () {
       final t = task('A', deadline: now.add(const Duration(hours: 13)), minutes: 60, importance: 3);
-      expect(priorityScore(t, now), 40);
+      expect(scoreBreakdown(t, now).urgency, closeTo(38.8, 0.05));
+      expect(priorityScore(t, now), 59);
     });
 
-    test('importance 1, far away: close to 0', () {
+    test('urgency curve points', () {
+      expect(urgencyFor(7 * 24), 0);
+      expect(urgencyFor(3 * 24), closeTo(14.7, 0.05));
+      expect(urgencyFor(24), closeTo(33.1, 0.05));
+      expect(urgencyFor(0), 45);
+      expect(urgencyFor(-5), 45);
+    });
+
+    test('importance 1, far away: 0', () {
       final t = task('A', deadline: now.add(const Duration(days: 60)), minutes: 60, importance: 1);
-      expect(priorityScore(t, now), lessThan(3));
+      expect(priorityScore(t, now), 0);
     });
 
     test('overdue, postponed and quick-win boosts; clamped to 100', () {
@@ -152,7 +161,7 @@ void main() {
           importance: 5,
           postponed: [now, now, now, now]);
       final b = scoreBreakdown(t, now);
-      expect(b.overdue, 10);
+      expect(b.overdue, 5);
       expect(b.postponed, 6); // capped
       expect(b.quickWin, 4);
       expect(b.total, 100);
@@ -161,6 +170,47 @@ void main() {
     test('score rises as the deadline gets closer', () {
       final t = task('A', deadline: now.add(const Duration(days: 2)), importance: 3);
       expect(priorityScore(t, now.add(const Duration(days: 1))), greaterThan(priorityScore(t, now)));
+    });
+
+    test('score never drops while time passes, and rises every day of the last week', () {
+      final deadline = now.add(const Duration(days: 10));
+      final t = task('A', deadline: deadline, minutes: 60, importance: 2);
+      var prevExact = -1.0;
+      for (var h = 0; h <= 10 * 24 + 6; h++) {
+        final b = scoreBreakdown(t, now.add(Duration(hours: h)));
+        final exact = b.importance + b.urgency + b.overdue;
+        expect(exact, greaterThanOrEqualTo(prevExact), reason: 'hour $h');
+        prevExact = exact;
+      }
+      final latestStart = deadline.subtract(const Duration(hours: 1));
+      for (var d = 7; d > 0; d--) {
+        final earlier = priorityScore(t, latestStart.subtract(Duration(days: d)));
+        final later = priorityScore(t, latestStart.subtract(Duration(days: d - 1)));
+        expect(later, greaterThan(earlier), reason: '$d days before');
+      }
+    });
+
+    test('a task due in 2 days gains clearly over one day', () {
+      final t = task('A', deadline: now.add(const Duration(days: 2)), minutes: 60, importance: 3);
+      final today = priorityScore(t, now);
+      final tomorrow = priorityScore(t, now.add(const Duration(days: 1)));
+      expect(tomorrow - today, greaterThanOrEqualTo(10)); // 43 -> 54
+    });
+
+    test('forecast lists rising scores up to the latest start', () {
+      final t = task('A', deadline: now.add(const Duration(days: 5)), minutes: 60, importance: 3);
+      final f = scoreForecast(t, now);
+      expect(f.first.at, now);
+      expect(f.last.isLatestStart, isTrue);
+      expect(f.last.at, t.deadline.subtract(const Duration(hours: 1)));
+      expect(f.length, 5); // now, -3 days, -1 day, -6 h, latest start
+      for (var i = 1; i < f.length; i++) {
+        expect(f[i].score, greaterThan(f[i - 1].score));
+        expect(f[i].at.isAfter(f[i - 1].at), isTrue);
+      }
+      // Already past the latest start: only "now".
+      final late = task('B', deadline: now.add(const Duration(minutes: 30)), minutes: 60);
+      expect(scoreForecast(late, now).length, 1);
     });
 
     test('bands', () {
@@ -277,6 +327,112 @@ void main() {
       final high = task('High', deadline: d, minutes: 60, importance: 5);
       final plan = Planner.build(tasks: [low, high], routines: const [], settings: settings, now: now);
       expect(plan.slots.first.task!.title, 'High');
+    });
+
+    group('splitting into chunks', () {
+      final lunch = RoutineBlock(id: 'r1', name: 'Lunch', startMinute: 9 * 60 + 30, durationMinutes: 60);
+
+      test('split allowed: uses the gap before lunch, then continues after', () {
+        final t = task('Report', deadline: now.add(const Duration(hours: 8)), minutes: 60);
+        final plan = Planner.build(tasks: [t], routines: [lunch], settings: settings, now: now);
+        final parts = plan.slots.where((s) => s.task?.id == t.id).toList();
+        expect(parts.length, 2);
+        expect(plan.finishTimes[t.id], DateTime(2025, 12, 5, 11));
+      });
+
+      test('split off: one continuous block in the first gap long enough', () {
+        final t = task('Report', deadline: now.add(const Duration(hours: 8)), minutes: 60)
+            .copyWith(allowSplit: false);
+        final plan = Planner.build(tasks: [t], routines: [lunch], settings: settings, now: now);
+        final parts = plan.slots.where((s) => s.task?.id == t.id).toList();
+        expect(parts.length, 1);
+        expect(parts.single.start, DateTime(2025, 12, 5, 10, 30));
+        expect(parts.single.end, DateTime(2025, 12, 5, 11, 30));
+        expect(plan.atRisk, isEmpty);
+      });
+
+      test('the gap a whole task skipped is still used by a later short task', () {
+        final big = task('Big', deadline: now.add(const Duration(hours: 8)), minutes: 60)
+            .copyWith(allowSplit: false);
+        final small = task('Small', deadline: now.add(const Duration(hours: 9)), minutes: 30);
+        final plan = Planner.build(tasks: [big, small], routines: [lunch], settings: settings, now: now);
+        final s = plan.slots.where((x) => x.task?.id == small.id).single;
+        expect(s.start, DateTime(2025, 12, 5, 9)); // 09:00-09:30, before lunch
+      });
+
+      test('split off and no block is long enough: reported as not fitting', () {
+        // Day window is 8:00-22:00 (14 h); this task needs 15 h in one go.
+        final t = task('Marathon', deadline: now.add(const Duration(days: 3)), minutes: 15 * 60)
+            .copyWith(allowSplit: false);
+        final plan = Planner.build(tasks: [t], routines: const [], settings: settings, now: now);
+        expect(plan.slots.where((s) => s.task?.id == t.id), isEmpty);
+        expect(plan.unscheduled.map((x) => x.id), [t.id]);
+        expect(plan.isAtRisk(t.id), isTrue);
+        // The same task with splitting allowed fits across two days.
+        final split = Planner.build(
+            tasks: [t.copyWith(allowSplit: true)], routines: const [], settings: settings, now: now);
+        expect(split.unscheduled, isEmpty);
+      });
+
+      test('smallest chunk setting is respected', () {
+        // Free 09:00-09:20, then a routine until 10:00.
+        final r = RoutineBlock(id: 'r', name: 'Class', startMinute: 9 * 60 + 20, durationMinutes: 40);
+        final t = task('Work', deadline: now.add(const Duration(hours: 6)), minutes: 60);
+        final p15 = Planner.build(tasks: [t], routines: [r], settings: settings, now: now);
+        expect(p15.slots.firstWhere((s) => s.task != null).start, DateTime(2025, 12, 5, 9));
+        final p30 = Planner.build(
+            tasks: [t], routines: [r], settings: settings.copyWith(minChunkMinutes: 30), now: now);
+        expect(p30.slots.firstWhere((s) => s.task != null).start, DateTime(2025, 12, 5, 10));
+      });
+    });
+
+    group('planning window (was limited before build 3)', () {
+      test('covers tasks due weeks ahead and schedules all of them', () {
+        // 20 tasks of 14 h each (a full day window), all due in 25 days.
+        final tasks = [
+          for (var i = 0; i < 20; i++)
+            task('Day job $i', deadline: now.add(const Duration(days: 25)), minutes: 14 * 60)
+                .copyWith(allowSplit: false),
+        ];
+        final plan = Planner.build(tasks: tasks, routines: const [], settings: settings, now: now);
+        expect(plan.days, greaterThanOrEqualTo(26));
+        expect(plan.unscheduled, isEmpty);
+        expect(plan.atRisk, isEmpty);
+        expect(plan.lastTaskDay, DateTime(2025, 12, 25)); // today is full from 9:00, so day 1..20
+      });
+
+      test('window is at least 14 days and at most 60', () {
+        final soon = task('Soon', deadline: now.add(const Duration(hours: 3)));
+        expect(Planner.build(tasks: [soon], routines: const [], settings: settings, now: now).days, 14);
+        final far = task('Far', deadline: now.add(const Duration(days: 200)));
+        expect(Planner.build(tasks: [far], routines: const [], settings: settings, now: now).days, 60);
+        final mid = task('Mid', deadline: now.add(const Duration(days: 30)));
+        expect(Planner.build(tasks: [mid], routines: const [], settings: settings, now: now).days, 32);
+      });
+
+      test('recurring tasks are planned on every day of the window', () {
+        final gym = task('Gym', deadline: DateTime(2025, 12, 5, 20), minutes: 60,
+            recurrence: const Recurrence(type: RecurrenceType.daily));
+        final plan = Planner.build(tasks: [gym], routines: const [], settings: settings, now: now);
+        final days = plan.slots
+            .where((s) => s.task?.title == 'Gym')
+            .map((s) => DateTime(s.start.year, s.start.month, s.start.day))
+            .toSet();
+        // Each copy is planned after the previous one is due (20:00), so the
+        // window holds 14 copies spread over 13+ days, not piled into today.
+        expect(days.length, greaterThanOrEqualTo(13));
+        final previews = plan.slots.where((s) => s.preview).toList();
+        expect(previews.length, 13);
+        for (final p in previews) {
+          expect(p.task!.id.startsWith('${gym.id}@'), isTrue);
+          final previousDeadline = p.task!.deadline.subtract(const Duration(days: 1));
+          expect(p.start.isBefore(previousDeadline), isFalse, reason: p.task!.id);
+          expect(p.end.isAfter(p.task!.deadline), isFalse, reason: p.task!.id);
+        }
+        // Previews only reserve time: they're not reported as tasks.
+        expect(plan.finishTimes.keys, [gym.id]);
+        expect(plan.atRisk, isEmpty);
+      });
     });
 
     test('overdue tasks are reported separately', () {
@@ -503,5 +659,35 @@ void main() {
     expect(Task.fromJson({...old, 'priority': 'high'}).importance, 5);
     expect(Task.fromJson({...old, 'priority': 'medium'}).importance, 3);
     expect(Task.fromJson({...old, 'priority': 'low'}).importance, 1);
+  });
+
+  test('build 2 tasks (no allowSplit saved) can be split; the choice round-trips', () {
+    final old = task('Old', deadline: now).toJson()..remove('allowSplit');
+    expect(Task.fromJson(old).allowSplit, isTrue);
+    final t = task('X', deadline: now).copyWith(allowSplit: false);
+    expect(Task.fromJson(t.toJson()).allowSplit, isFalse);
+  });
+
+  test('settings: split default and smallest chunk are saved; old settings get defaults', () {
+    const s = AppSettings(splitByDefault: false, minChunkMinutes: 45);
+    final back = AppSettings.fromJson(s.toJson());
+    expect(back.splitByDefault, isFalse);
+    expect(back.minChunkMinutes, 45);
+    final old = AppSettings.fromJson({'dayStartMinute': 480});
+    expect(old.splitByDefault, isTrue);
+    expect(old.minChunkMinutes, 15);
+  });
+
+  test('AppState: new tasks follow the split default; apply to all', () async {
+    final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier(), clock: () => now);
+    await state.load();
+    expect(state.newTaskDraft().allowSplit, isTrue);
+    await state.saveTask(task('A', deadline: now.add(const Duration(days: 1))));
+    await state.saveTask(task('B', deadline: now.add(const Duration(days: 1))));
+    await state.updateSettings(state.settings.copyWith(splitByDefault: false));
+    expect(state.newTaskDraft().allowSplit, isFalse);
+    expect(await state.setSplitForAll(false), 2);
+    expect(state.allTasks.every((t) => !t.allowSplit), isTrue);
+    expect(await state.setSplitForAll(false), 0);
   });
 }

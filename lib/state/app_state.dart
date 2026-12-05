@@ -154,6 +154,7 @@ class AppState extends ChangeNotifier {
         title: '',
         deadline: _defaultDeadline(),
         estimatedMinutes: 30,
+        allowSplit: _settings.splitByDefault,
         reminderMinutesBefore: _settings.defaultReminderMinutes,
         createdAt: now,
         notificationId: newNotificationId(),
@@ -216,6 +217,21 @@ class AppState extends ChangeNotifier {
     _replace(t.copyWith(extraMinutes: t.extraMinutes + minutes));
     await _changed();
     return plan.atRisk.where((x) => !before.contains(x.id)).toList();
+  }
+
+  /// Turn "allow splitting into chunks" on or off for every pending task.
+  /// Returns how many tasks changed.
+  Future<int> setSplitForAll(bool allow) async {
+    var n = 0;
+    for (var i = 0; i < _tasks.length; i++) {
+      final t = _tasks[i];
+      if (t.isPending && t.allowSplit != allow) {
+        _tasks[i] = t.copyWith(allowSplit: allow);
+        n++;
+      }
+    }
+    if (n > 0) await _changed();
+    return n;
   }
 
   Future<void> postpone(String id, DateTime newDeadline) async {

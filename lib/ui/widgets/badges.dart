@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../logic/overlaps.dart';
 import '../../logic/priority_score.dart';
 import '../../models/importance.dart';
 import '../../models/task.dart';
+import '../../state/app_state.dart';
 import '../format.dart';
 import '../theme.dart';
 
@@ -57,23 +59,30 @@ Future<void> showScoreInfo(BuildContext context, Task? task, ScoreBreakdown? b) 
       title: Text(task == null ? 'Priority score' : 'Priority score: ${b!.total}'),
       content: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('0 to 100. Higher means do it sooner. It updates as deadlines get closer.'),
+          const Text('0 to 100. Higher means do it sooner. It goes up as the deadline gets closer.'),
           const SizedBox(height: 12),
           if (task != null && b != null) ...[
-            row('Importance', '${pts(b.importance)} / 45', 'You rated it ${task.importance}/5 (${Importance.label(task.importance)})'),
-            row('Urgency', '${pts(b.urgency)} / 35', 'Time left before you must start'),
-            row('Overdue', '${pts(b.overdue)} / 10'),
+            row('Importance', '${pts(b.importance)} / 40', 'You rated it ${task.importance}/5 (${Importance.label(task.importance)})'),
+            row(
+                'Urgency',
+                '${pts(b.urgency)} / 45',
+                b.slackHours <= 0
+                    ? 'You must start now to finish on time'
+                    : 'You must start within ${formatMinutes((b.slackHours * 60).round())}. Rises as that gets closer'),
+            row('Overdue', '${pts(b.overdue)} / 5'),
             row('Postponed', '${pts(b.postponed)} / 6', '+2 each time, ${task.postponeCount}× so far'),
             row('Quick win', '${pts(b.quickWin)} / 4', '+4 if ≤ 15 min, +2 if ≤ 30 min'),
+            ..._forecast(ctx, task),
             const Divider(),
           ],
           Text('How it works', style: Theme.of(ctx).textTheme.titleSmall),
           const SizedBox(height: 4),
           const Text(
-            '• Importance (up to 45): your 1–5 rating. 1 = 0, 3 = 22.5, 5 = 45.\n'
-            '• Urgency (up to 35): slack = time to deadline minus time needed. '
-            'No slack = 35, 12 h = 17.5, 1 day = 12, 3 days = 5.\n'
-            '• Overdue: +10.\n'
+            '• Importance (up to 40): your 1–5 rating. 1 = 0, 3 = 20, 5 = 40.\n'
+            '• Urgency (up to 45): based on how long until you must start '
+            '(time to deadline minus time needed). It starts rising 7 days before and climbs '
+            'faster near the end: 3 days = 15, 1 day = 33, 12 h = 39, no time left = 45.\n'
+            '• Overdue: +5.\n'
             '• Postponed: +2 per postpone, max +6.\n'
             '• Quick win: short tasks get a small boost.\n\n'
             '75+ critical · 50–74 high · 25–49 medium · under 25 low',
@@ -83,6 +92,34 @@ Future<void> showScoreInfo(BuildContext context, Task? task, ScoreBreakdown? b) 
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
     ),
   );
+}
+
+/// "How it will rise": score now → … → at the latest start time.
+List<Widget> _forecast(BuildContext context, Task task) {
+  final now = context.read<AppState>().now;
+  final points = scoreForecast(task, now);
+  if (points.length < 2) return const [];
+  final small = Theme.of(context).textTheme.bodySmall;
+  return [
+    const SizedBox(height: 8),
+    Text('How it will rise', style: Theme.of(context).textTheme.titleSmall),
+    const SizedBox(height: 4),
+    for (final p in points)
+      Row(children: [
+        Expanded(
+          child: Text(
+            p == points.first
+                ? 'Now'
+                : p.isLatestStart
+                    ? 'Latest start · ${formatDeadline(p.at, now)}'
+                    : formatDeadline(p.at, now),
+            style: small,
+          ),
+        ),
+        Text('${p.score}',
+            style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.scoreColor(p.score))),
+      ]),
+  ];
 }
 
 /// "⚠ Overlaps with Team meeting (3:30–4:00 PM)" line, one per clash.

@@ -29,6 +29,7 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
   late int _minutes = _original.estimatedMinutes;
   late int _importance = _original.importance;
   late DateTime? _startAt = _original.startAt;
+  late bool _allowSplit = _original.allowSplit;
   late RecurrenceType _repeat = _original.recurrence.type;
   late int _interval = _original.recurrence.interval;
   late int? _reminder = _original.reminderMinutesBefore;
@@ -50,6 +51,7 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
         estimatedMinutes: _minutes,
         importance: _importance,
         startAt: _startAt,
+        allowSplit: _allowSplit,
       );
 
   Future<void> _save() async {
@@ -61,6 +63,7 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
       estimatedMinutes: _minutes,
       importance: _importance,
       startAt: _startAt,
+      allowSplit: _allowSplit,
       recurrence: Recurrence(type: _repeat, interval: _interval),
       reminderMinutesBefore: _reminder,
     );
@@ -146,6 +149,17 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                     if (d != null) setState(() => _startAt = d);
                   },
           ),
+          if (_startAt == null)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.call_split),
+              title: const Text('Allow splitting into chunks'),
+              subtitle: Text(_allowSplit
+                  ? 'Can be done in parts across free gaps'
+                  : 'Planned as one block of ${formatMinutes(_minutes)}'),
+              value: _allowSplit,
+              onChanged: (v) => setState(() => _allowSplit = v),
+            ),
           const SizedBox(height: 8),
           Text('Importance: ${Importance.label(_importance)} ($_importance/5)',
               style: Theme.of(context).textTheme.labelLarge),

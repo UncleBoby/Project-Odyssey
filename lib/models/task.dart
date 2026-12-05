@@ -21,6 +21,10 @@ class Task {
   /// null = flexible: the planner picks when to do it.
   final DateTime? startAt;
 
+  /// May the planner split this task into chunks across several free gaps?
+  /// false = it must be done in one go (one continuous block).
+  final bool allowSplit;
+
   final Recurrence recurrence;
 
   /// Alert this many minutes before the deadline. null = no alert.
@@ -62,6 +66,7 @@ class Task {
     required this.estimatedMinutes,
     this.importance = Importance.normal,
     this.startAt,
+    this.allowSplit = true,
     this.recurrence = Recurrence.none,
     this.reminderMinutesBefore = 30,
     this.status = TaskStatus.pending,
@@ -114,6 +119,7 @@ class Task {
     int? estimatedMinutes,
     int? importance,
     Object? startAt = _unset,
+    bool? allowSplit,
     Recurrence? recurrence,
     Object? reminderMinutesBefore = _unset,
     TaskStatus? status,
@@ -134,6 +140,7 @@ class Task {
       estimatedMinutes: estimatedMinutes ?? this.estimatedMinutes,
       importance: importance ?? this.importance,
       startAt: identical(startAt, _unset) ? this.startAt : startAt as DateTime?,
+      allowSplit: allowSplit ?? this.allowSplit,
       recurrence: recurrence ?? this.recurrence,
       reminderMinutesBefore: identical(reminderMinutesBefore, _unset)
           ? this.reminderMinutesBefore
@@ -164,6 +171,7 @@ class Task {
         'estimatedMinutes': estimatedMinutes,
         'importance': importance,
         'startAt': startAt?.toIso8601String(),
+        'allowSplit': allowSplit,
         'recurrence': recurrence.toJson(),
         'reminderMinutesBefore': reminderMinutesBefore,
         'status': status.name,
@@ -192,6 +200,7 @@ class Task {
           ? Importance.clampValue(j['importance'] as int)
           : Importance.fromLegacyPriority(j['priority'] as String?),
       startAt: d('startAt'),
+      allowSplit: (j['allowSplit'] as bool?) ?? true, // not saved before build 3
       recurrence: Recurrence.fromJson(j['recurrence'] as Map<String, dynamic>?),
       reminderMinutesBefore: j['reminderMinutesBefore'] as int?,
       status: TaskStatus.values.firstWhere((s) => s.name == j['status'],

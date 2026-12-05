@@ -180,6 +180,7 @@ class TaskTile extends StatelessWidget {
       else
         formatMinutes(task.plannedMinutes),
       if (task.hasFixedStart) formatMinutes(task.plannedMinutes),
+      if (!task.allowSplit && !task.hasFixedStart) 'one block',
       'importance ${task.importance}/5',
       if (task.postponeCount > 0) 'postponed ${task.postponeCount}×',
     ];
@@ -222,7 +223,9 @@ class TaskTile extends StatelessWidget {
         if (atRisk && !overdue)
           Text(
             plannedFinish == null
-                ? "Won't fit in your schedule"
+                ? (task.allowSplit
+                    ? "Won't fit in your schedule"
+                    : 'No free block of ${formatMinutes(task.plannedMinutes)} · allow splitting?')
                 : 'Will finish ${formatDeadline(plannedFinish!, now)} — after deadline',
             style: const TextStyle(color: AppTheme.atRiskColor),
           ),

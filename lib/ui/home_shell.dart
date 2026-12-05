@@ -19,7 +19,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
   Timer? _tick;
 
@@ -28,6 +28,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Refresh once a minute so "due in", "now" and the plan stay current.
     _tick = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) context.read<AppState>().refreshClock();
@@ -36,8 +37,16 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     super.dispose();
+  }
+
+  /// Coming back to the app: update scores, "due in" texts and the plan now,
+  /// instead of waiting for the next minute tick.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed && mounted) context.read<AppState>().refreshClock();
   }
 
   @override

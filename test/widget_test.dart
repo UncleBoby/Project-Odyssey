@@ -5,8 +5,42 @@ import 'package:scheduler_app/data/repository.dart';
 import 'package:scheduler_app/main.dart';
 import 'package:scheduler_app/services/notification_service.dart';
 import 'package:scheduler_app/state/app_state.dart';
+import 'package:scheduler_app/ui/format.dart';
 
 void main() {
+  testWidgets('Schedule shows days beyond the first 3 (regression)', (tester) async {
+    // Fixed "now": Friday 5 Dec 2025, 09:00.
+    final now = DateTime(2025, 12, 5, 9);
+    final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier(), clock: () => now);
+    await state.load();
+    // Ten full-day tasks that can't be split: one per day for the next 10 days.
+    for (var i = 0; i < 10; i++) {
+      await state.saveTask(state.newTaskDraft().copyWith(
+          title: 'Full day $i',
+          estimatedMinutes: 15 * 60,
+          allowSplit: false,
+          deadline: now.add(const Duration(days: 12))));
+    }
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
+    await tester.pump();
+
+    final last = DateTime(2025, 12, 15);
+    expect(state.plan.lastTaskDay, last);
+    expect(find.textContaining('Planned through ${formatDayHeader(last, now)}'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Full day 9'), 400);
+    expect(find.text('Full day 9'), findsOneWidget);
+
+    // Day navigation: jump forward a day.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 20000));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Next day'));
+    await tester.pump();
+    expect(find.textContaining('From ${formatDayHeader(DateTime(2025, 12, 6), now)}'), findsOneWidget);
+  });
+
   testWidgets('app starts, shows demo tasks and all tabs open', (tester) async {
     final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier());
     await state.load();

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/app_settings.dart';
 import '../../state/app_state.dart';
 import '../format.dart';
 
@@ -38,6 +39,40 @@ class SettingsScreen extends StatelessWidget {
           onTap: () => pickTime(s.dayEndMinute, (m) {
             if (m > s.dayStartMinute) state.updateSettings(s.copyWith(dayEndMinute: m));
           }),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.call_split),
+          title: const Text('Split new tasks into chunks'),
+          subtitle: const Text('Default for new tasks. Each task can change it in its editor.'),
+          value: s.splitByDefault,
+          onChanged: (v) => state.updateSettings(s.copyWith(splitByDefault: v)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.view_week_outlined),
+          title: const Text('Smallest chunk'),
+          subtitle: const Text('Split tasks are never cut into pieces shorter than this'),
+          trailing: DropdownButton<int>(
+            value: AppSettings.chunkOptions.contains(s.minChunkMinutes) ? s.minChunkMinutes : 15,
+            items: [
+              for (final m in AppSettings.chunkOptions)
+                DropdownMenuItem(value: m, child: Text(formatMinutes(m))),
+            ],
+            onChanged: (v) => state.updateSettings(s.copyWith(minChunkMinutes: v)),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.done_all),
+          title: const Text('Apply to all current tasks'),
+          subtitle: Text(s.splitByDefault
+              ? 'Allow splitting for every pending task'
+              : 'Turn off splitting for every pending task'),
+          onTap: () async {
+            final n = await state.setSplitForAll(s.splitByDefault);
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('Updated $n task${n == 1 ? '' : 's'}'),
+            ));
+          },
         ),
         const _Header('Alerts'),
         ListTile(
