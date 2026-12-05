@@ -1,24 +1,66 @@
-# Scheduler (hackathon v1)
+# Scheduler (hackathon, build 2)
 
-An Android task scheduler built with Flutter. Version 1 is a working prototype.
-The logic is finished and tested. The screens are plain Material 3, so they
-can be fully redesigned.
+An Android task scheduler built with Flutter. The logic is finished and tested.
+The screens are plain Material 3, so they can be fully redesigned.
 
 ## Features
 
 | # | Feature | Where to see it |
 |---|---------|-----------------|
-| 1 | Tasks with deadline, estimated duration and priority. Sort by Smart / Deadline / Duration / Priority | **Tasks** tab, chips at the top |
-| 2 | Weekly and monthly report: done, on time, overdue, postponed, dropped, took longer, chart, estimate accuracy | **Reports** tab |
-| 3 | Recurring tasks: every N days / weeks / months. The next copy is created when one is done | Task editor → Repeat |
-| 4 | Deadline alerts: a notification N minutes before the deadline (per task, default in Settings) | Task editor → Alert |
-| 5 | Daily routine (shower, solat, meals…). Tasks are planned around it | **Routine** tab, and **Schedule** tab |
-| 6 | "How long did it take?" when a task is marked done, plus "Taking longer…" while working. Later tasks are rescheduled, and the user is warned if some tasks no longer fit | Tap ○ on a task, or the ⋮ menu |
-| 7 | Suggests which task to drop when overloaded (Keep / Postpone / Remove) | Red banner on Tasks tab |
-| 8 | Postpone (+1h, +3h, +1 day, +1 week, or pick a date) | ⋮ menu → Postpone |
+| 1 | Tasks with deadline, estimated duration, importance (1–5) and an optional **fixed start time** | Task editor |
+| 2 | **Priority score 0–100** on every task (formula below). Tap the coloured number to see how it was made | Tasks tab, Task editor |
+| 3 | **Sort by two properties**: "Sort by [Time] then [Priority score]". Keys: Time, Priority score, Duration, Importance. The choice is saved | Tasks tab, top row |
+| 4 | **Overlap warning**: fixed-time tasks that clash with each other or with a routine get a ⚠ and "Overlaps with X" | Tasks tab and Schedule tab |
+| 5 | **Done tab**: every finished task for a Day / Week / Month, with ‹ › to go back. Shows the completion time, how long it took against the estimate, and late or on time | **Done** tab |
+| 6 | Weekly and monthly report: done, on time, overdue, postponed, dropped, took longer, chart, estimate accuracy, average priority score | **Reports** tab |
+| 7 | Recurring tasks: every N days / weeks / months. The next copy is created when one is done | Task editor → Repeat |
+| 8 | Deadline alerts: a notification N minutes before the deadline (per task, default in Settings) | Task editor → Alert |
+| 9 | Daily routine (shower, solat, meals…). Tasks are planned around it | **Routine** tab, and **Schedule** tab |
+| 10 | "How long did it take?" when a task is marked done, plus "Taking longer…" while working. Later tasks are rescheduled, and the user is warned if some tasks no longer fit | Tap ○ on a task, or the ⋮ menu |
+| 11 | Suggests which task to drop when overloaded (Keep / Postpone / Remove). Uses the priority score | Red banner on Tasks tab |
+| 12 | Postpone (+1h, +3h, +1 day, +1 week, or pick a date) | ⋮ menu → Postpone |
 
 **Demo:** Settings (⚙) → *Load demo data* fills the app with sample tasks, a
-routine and a week of history.
+routine and a week of history. Tomorrow has three fixed-time tasks: *Team meeting*
+and *Call with mentor* overlap each other, and *Lunch with sponsor* overlaps the
+lunch routine.
+
+## Priority score (logic/priority_score.dart)
+
+```
+score = importance (0–45) + urgency (0–35) + overdue (0/10) + postponed (0–6) + quick win (0–4)
+```
+
+- **Importance**: (rating − 1) / 4 × 45. So 1 = 0, 3 = 22.5, 5 = 45.
+- **Urgency**: slack = hours until the deadline − hours the task needs.
+  No slack left = 35, otherwise 35 / (1 + slack / 12). 12 h of slack = 17.5, 1 day ≈ 12, 3 days = 5.
+- **Overdue**: +10 when the deadline has passed.
+- **Postponed**: +2 per postpone, at most +6.
+- **Quick win**: +4 if the task takes 15 min or less, +2 if 30 min or less.
+- Rounded and clamped to 0–100. Bands: 75+ critical (red), 50–74 high (orange),
+  25–49 medium (blue), under 25 low (green).
+
+The score changes as time passes. The score at the moment a task is finished is saved
+(`scoreAtCompletion`) for reports. All weights are in `ScoreWeights`, so they are easy to tune.
+
+Build 1 tasks used High / Medium / Low. They are converted to importance 5 / 3 / 1 when loaded.
+
+## Sorting (logic/sorting.dart)
+
+`sortTasks(tasks, primary, now, secondary: …)`. When a second key is chosen, the first key
+is compared in groups, so the second key has something to sort:
+time by calendar day, priority score in bands of 10, duration in 15-minute steps.
+"Time, then Priority score" = days in order, and inside each day the highest score first.
+Remaining ties: deadline, then title.
+
+## Overlaps (logic/overlaps.dart)
+
+Only tasks with a fixed start time can overlap. Such a task takes up
+`startAt … startAt + duration`. Flexible tasks are placed by the planner in free time,
+so they never clash. `findOverlaps(tasks, routines)` returns the clashes per task id. A clash
+between two tasks is listed under both. Routines are checked on every day the task covers,
+and only on the routine's weekdays. Back-to-back slots (one ends 3:00, next starts 3:00)
+do not count.
 
 ## Run it
 
@@ -35,18 +77,20 @@ Run the tests with `flutter test` and lint with `flutter analyze`.
 lib/
   main.dart                  App start: creates AppState, sets the theme
   models/                    Plain data classes (no Flutter imports)
-    task.dart                Task + TaskStatus
-    priority.dart            low / medium / high
+    task.dart                Task + TaskStatus (importance, startAt, scoreAtCompletion…)
+    importance.dart          1–5 scale, labels, build 1 migration
     recurrence.dart          none / daily / weekly / monthly, every N
     routine_block.dart       A fixed daily block (e.g. Lunch 13:30, 45 min)
-    app_settings.dart        Day start/end, default alert
+    app_settings.dart        Day start/end, default alert, saved sort keys
   data/
     repository.dart          Storage interface + SharedPreferences (JSON) implementation
   logic/                     Pure Dart, unit tested in test/logic_test.dart
-    planner.dart             Builds the schedule: tasks placed around routines
+    priority_score.dart      The 0–100 score and its breakdown
+    sorting.dart             Two-level sort
+    overlaps.dart            Fixed-time clash detection
+    planner.dart             Builds the schedule: fixed tasks first, others around them and routines
     suggestions.dart         "What to drop" when overloaded
-    reports.dart             Weekly / monthly statistics and chart data
-    sorting.dart             Sort modes, including "Smart"
+    reports.dart             Day / week / month statistics, chart data, completed-task history
     recurrence_logic.dart    Creates the next copy of a recurring task
     demo_data.dart           Sample data
   services/
@@ -54,11 +98,13 @@ lib/
   state/
     app_state.dart           The one ChangeNotifier the UI talks to (via provider)
   ui/                        Everything visual: safe to redesign
-    theme.dart               Colours, theme, priority colours  ← start restyling here
+    theme.dart               Colours, theme, score colours  ← start restyling here
     format.dart              Date / duration text formatting
-    home_shell.dart          Bottom navigation (4 tabs) + app bar
-    screens/                 tasks, task_edit, today (Schedule tab), routine, reports, settings
+    home_shell.dart          Bottom navigation (5 tabs) + app bar
+    screens/                 tasks, task_edit, today (Schedule tab), history (Done tab),
+                             routine, reports, settings
     widgets/
+      badges.dart            ScoreBadge, score explanation dialog, OverlapWarning
       task_actions.dart      Shared dialogs: done/how long, taking longer, postpone, drop suggestions
       bar_chart.dart         Simple stacked bar chart (swap for fl_chart if you like)
 ```
@@ -67,10 +113,12 @@ lib/
 
 - **Screens only call `AppState`.** Read data with `context.watch<AppState>()`. Change data
   with its methods: `saveTask`, `completeTask`, `addExtraTime`, `postpone`, `dropTask`,
-  `keepTask`, `saveRoutine`, `updateSettings`, and so on. Screens never touch storage or
-  notifications directly.
-- Useful getters: `pendingTasks(sort)`, `completedTasks`, `plan` (the schedule:
-  `slots`, `atRisk`, `overdue`, `finishTimes`), `dropSuggestions`, `report(period, date)`.
+  `keepTask`, `reopenTask`, `setSort`, `saveRoutine`, `updateSettings`, and so on. Screens
+  never touch storage or notifications directly.
+- Useful getters: `pendingTasks()` (uses the saved sort), `sortPrimary` / `sortSecondary`,
+  `scoreOf(task)`, `scoreBreakdownOf(task)`, `overlaps` (map of task id → clashes),
+  `history(period, date)` (Done tab), `plan` (the schedule: `slots`, `atRisk`, `overdue`,
+  `finishTimes`), `dropSuggestions`, `report(period, date)`.
 - Keep using the flows in `ui/widgets/task_actions.dart` (or rebuild them with the same
   `AppState` calls). They contain the "took longer → reschedule → suggest drops" chain.
 - This Flutter version (3.50) moved Material to the `material_ui` package. Import
@@ -78,21 +126,21 @@ lib/
 
 ## How the logic works
 
-- **Planner** (`logic/planner.dart`): starts from *now*. It takes the free time between
-  the day start and day end, minus routine blocks. It places pending tasks
-  earliest-deadline-first (higher priority wins ties) and may split a task across gaps.
-  A task is *at risk* if it would finish after its deadline. Because the plan is rebuilt
-  from "now" whenever anything changes, a task that runs long automatically pushes
-  everything after it.
+- **Planner** (`logic/planner.dart`): starts from *now*. Fixed-time tasks keep their slot.
+  The free time is the time between day start and day end, minus routines and fixed tasks.
+  Other pending tasks go into it earliest-deadline-first (higher priority score wins ties)
+  and may be split across gaps (no gaps under 15 min). A task is *at risk* if it would
+  finish after its deadline. Because the plan is rebuilt from "now" whenever anything
+  changes, a task that runs long automatically pushes everything after it.
 - **Took longer**: marking a task done asks for the real duration. If it ran over, the
   app lists the tasks that no longer fit and offers drop suggestions. A recurring task
   also uses the real duration as the estimate for its next copy. "Taking longer…" adds
   time to a task in progress.
 - **Drop suggestions** (`logic/suggestions.dart`): when tasks are at risk, the app tries
-  removing each low or medium priority task. It suggests the one that puts the most
-  tasks back on time, preferring low priority, often-postponed and least urgent tasks.
-  High priority is never suggested. If nothing is at risk, it suggests tasks postponed
-  3+ times or overdue for more than 2 days. "Keep" hides a suggestion for 24 hours.
+  removing each task with importance 1–3. It suggests the one with the lowest priority
+  score, then the one that puts the most tasks back on time, then the one with the latest
+  deadline. Importance 4–5 is never suggested. If nothing is at risk, it suggests tasks
+  postponed 3+ times or overdue for more than 2 days. "Keep" hides a suggestion for 24 hours.
 - **Removed tasks** are kept with status `dropped` so reports can count them.
 
 ## Android notes
@@ -102,3 +150,5 @@ lib/
   minutes late. Alerts are re-created after a reboot.
 - `android/app/build.gradle.kts`: `compileSdk = 37` and core library desugaring are both
   required by the notification plugin and the androidx libraries.
+- Installing build 2 over build 1 keeps the data (it is converted automatically).
+  Uninstalling removes it.
