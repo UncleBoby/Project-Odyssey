@@ -11,6 +11,7 @@ import '../format.dart';
 
 /// Ask how long it took, mark done, then explain any knock-on effects.
 Future<void> completeTaskFlow(BuildContext context, Task task) async {
+  context = _stable(context);
   final minutes = await showDialog<int>(
     context: context,
     builder: (_) => _HowLongDialog(task: task),
@@ -35,6 +36,7 @@ Future<void> completeTaskFlow(BuildContext context, Task task) async {
 
 /// "This is taking longer": add time to a task, then handle overload.
 Future<void> addTimeFlow(BuildContext context, Task task) async {
+  context = _stable(context);
   final minutes = await showModalBottomSheet<int>(
     context: context,
     builder: (ctx) => SafeArea(
@@ -60,6 +62,7 @@ Future<void> addTimeFlow(BuildContext context, Task task) async {
 
 /// Pick a new deadline.
 Future<void> postponeFlow(BuildContext context, Task task) async {
+  context = _stable(context);
   final state = context.read<AppState>();
   final d = task.deadline;
   final base = d.isBefore(state.now) ? state.now : d;
@@ -118,6 +121,7 @@ Future<DateTime?> pickDateTime(BuildContext context, DateTime initial) async {
 
 /// Some tasks won't fit any more: say which, then offer drop suggestions.
 Future<void> showOverloadFlow(BuildContext context, List<Task> atRisk) async {
+  context = _stable(context);
   final review = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -139,6 +143,7 @@ Future<void> showOverloadFlow(BuildContext context, List<Task> atRisk) async {
 
 /// Walk through drop suggestions one by one: Keep / Postpone / Remove.
 Future<void> showSuggestionsFlow(BuildContext context) async {
+  context = _stable(context);
   final state = context.read<AppState>();
   final suggestions = state.dropSuggestions;
   if (suggestions.isEmpty) {
@@ -248,3 +253,8 @@ class _HowLongDialogState extends State<_HowLongDialog> {
     );
   }
 }
+
+/// The widget that started a flow (e.g. a task row) may disappear part-way,
+/// for example when the task is marked done and leaves the list. Flows run on
+/// the Navigator's context instead, which lives as long as the app.
+BuildContext _stable(BuildContext context) => Navigator.of(context).context;
