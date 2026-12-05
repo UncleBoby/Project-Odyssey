@@ -1,12 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scheduler_app/data/repository.dart';
+import 'package:scheduler_app/logic/overlaps.dart';
 import 'package:scheduler_app/logic/planner.dart';
+import 'package:scheduler_app/logic/priority_score.dart';
 import 'package:scheduler_app/logic/recurrence_logic.dart';
 import 'package:scheduler_app/logic/reports.dart';
 import 'package:scheduler_app/logic/sorting.dart';
 import 'package:scheduler_app/logic/suggestions.dart';
 import 'package:scheduler_app/models/app_settings.dart';
-import 'package:scheduler_app/models/priority.dart';
+import 'package:scheduler_app/models/importance.dart';
 import 'package:scheduler_app/models/recurrence.dart';
 import 'package:scheduler_app/models/routine_block.dart';
 import 'package:scheduler_app/models/task.dart';
@@ -20,19 +22,21 @@ var _n = 0;
 Task task(String title,
     {required DateTime deadline,
     int minutes = 60,
-    Priority priority = Priority.medium,
+    int importance = Importance.normal,
     Recurrence recurrence = Recurrence.none,
     TaskStatus status = TaskStatus.pending,
     DateTime? completedAt,
     int? actual,
-    List<DateTime> postponed = const []}) {
+    List<DateTime> postponed = const [],
+    DateTime? startAt}) {
   _n++;
   return Task(
     id: 't$_n',
     title: title,
     deadline: deadline,
     estimatedMinutes: minutes,
-    priority: priority,
+    importance: importance,
+    startAt: startAt,
     recurrence: recurrence,
     status: status,
     createdAt: now.subtract(Duration(minutes: _n)),
@@ -72,16 +76,145 @@ void main() {
   });
 
   group('Sorting', () {
-    final a = task('A', deadline: now.add(const Duration(days: 3)), minutes: 10, priority: Priority.low);
-    final b = task('B', deadline: now.add(const Duration(days: 1)), minutes: 120, priority: Priority.high);
-    final c = task('C', deadline: now.add(const Duration(days: 2)), minutes: 30, priority: Priority.medium);
+    final a = task('A', deadline: now.add(const Duration(days: 3)), minutes: 10, importance: 1);
+    final b = task('B', deadline: now.add(const Duration(days: 1)), minutes: 120, importance: 5);
+    final c = task('C', deadline: now.add(const Duration(days: 2)), minutes: 30, importance: 3);
 
     List<String> titles(TaskSort s) => sortTasks([a, b, c], s, now).map((t) => t.title).toList();
 
-    test('by deadline', () => expect(titles(TaskSort.deadline), ['B', 'C', 'A']));
+    test('by time', () => expect(titles(TaskSort.time), ['B', 'C', 'A']));
     test('by duration', () => expect(titles(TaskSort.duration), ['A', 'C', 'B']));
-    test('by priority', () => expect(titles(TaskSort.priority), ['B', 'C', 'A']));
-    test('smart puts urgent + important first', () => expect(titles(TaskSort.smart).first, 'B'));
+    test('by priority score', () => expect(titles(TaskSort.priority), ['B', 'C', 'A']));
+    test('by importance', () => expect(titles(TaskSort.importance), ['B', 'C', 'A']));
+
+    test('time, then priority: same day ordered by score', () {
+      final day = DateTime(2025, 12, 6);
+      final low = task('Low', deadline: day.add(const Duration(hours: 10)), importance: 1);
+      final high = task('High', deadline: day.add(const Duration(hours: 20)), importance: 5);
+      final tomorrow = task('Next day', deadline: day.add(const Duration(days: 1, hours: 9)), importance: 5);
+      final today = task('Today', deadline: now.add(const Duration(hours: 5)), importance: 1);
+      final r = sortTasks([tomorrow, low, today, high], TaskSort.time, now, secondary: TaskSort.priority)
+          .map((t) => t.title)
+          .toList();
+      // Days in order; within 6 Dec the important task comes first even though it's due later.
+      expect(r, ['Today', 'High', 'Low', 'Next day']);
+      // Plain time sort keeps strict deadline order.
+      expect(sortTasks([tomorrow, low, today, high], TaskSort.time, now).map((t) => t.title),
+          ['Today', 'Low', 'High', 'Next day']);
+    });
+
+    test('priority, then time: same score band ordered by deadline', () {
+      final x = task('X', deadline: now.add(const Duration(days: 9)), importance: 3);
+      final y = task('Y', deadline: now.add(const Duration(days: 8)), importance: 3);
+      final z = task('Z', deadline: now.add(const Duration(hours: 3)), importance: 5);
+      expect(
+          sortTasks([x, y, z], TaskSort.priority, now, secondary: TaskSort.time).map((t) => t.title),
+          ['Z', 'Y', 'X']);
+    });
+
+    test('sort choice is saved in settings', () async {
+      final repo = InMemoryRepository();
+      final s = AppState(repository: repo, notifier: NoopNotifier(), clock: () => now);
+      await s.load();
+      expect(s.sortPrimary, TaskSort.time);
+      expect(s.sortSecondary, TaskSort.priority);
+      await s.setSort(TaskSort.priority, TaskSort.duration);
+      final s2 = AppState(repository: repo, notifier: NoopNotifier(), clock: () => now);
+      await s2.load();
+      expect(s2.sortPrimary, TaskSort.priority);
+      expect(s2.sortSecondary, TaskSort.duration);
+    });
+  });
+
+  group('Priority score', () {
+    test('importance 5, due now, 60 min: importance 45 + urgency 35 = 80', () {
+      final t = task('A', deadline: now.add(const Duration(minutes: 30)), minutes: 60, importance: 5);
+      final b = scoreBreakdown(t, now);
+      expect(b.importance, 45);
+      expect(b.urgency, 35);
+      expect(b.total, 80);
+    });
+
+    test('importance 3, 12 h slack, 60 min: 22.5 + 17.5 = 40', () {
+      final t = task('A', deadline: now.add(const Duration(hours: 13)), minutes: 60, importance: 3);
+      expect(priorityScore(t, now), 40);
+    });
+
+    test('importance 1, far away: close to 0', () {
+      final t = task('A', deadline: now.add(const Duration(days: 60)), minutes: 60, importance: 1);
+      expect(priorityScore(t, now), lessThan(3));
+    });
+
+    test('overdue, postponed and quick-win boosts; clamped to 100', () {
+      final t = task('A',
+          deadline: now.subtract(const Duration(hours: 1)),
+          minutes: 10,
+          importance: 5,
+          postponed: [now, now, now, now]);
+      final b = scoreBreakdown(t, now);
+      expect(b.overdue, 10);
+      expect(b.postponed, 6); // capped
+      expect(b.quickWin, 4);
+      expect(b.total, 100);
+    });
+
+    test('score rises as the deadline gets closer', () {
+      final t = task('A', deadline: now.add(const Duration(days: 2)), importance: 3);
+      expect(priorityScore(t, now.add(const Duration(days: 1))), greaterThan(priorityScore(t, now)));
+    });
+
+    test('bands', () {
+      expect(scoreBand(80), ScoreBand.critical);
+      expect(scoreBand(50), ScoreBand.high);
+      expect(scoreBand(25), ScoreBand.medium);
+      expect(scoreBand(24), ScoreBand.low);
+    });
+  });
+
+  group('Overlaps', () {
+    final tomorrow = DateTime(2025, 12, 6);
+    DateTime at(int h, [int m = 0]) => tomorrow.add(Duration(hours: h, minutes: m));
+
+    test('two fixed tasks that overlap are flagged on both', () {
+      final meet = task('Meeting', deadline: at(17), minutes: 60, startAt: at(15));
+      final call = task('Call', deadline: at(17), minutes: 30, startAt: at(15, 30));
+      final o = findOverlaps([meet, call], const []);
+      expect(o[meet.id]!.single.otherName, 'Call');
+      expect(o[call.id]!.single.otherName, 'Meeting');
+      expect(o[meet.id]!.single.start, at(15, 30));
+      expect(o[meet.id]!.single.end, at(16));
+      expect(o[meet.id]!.single.minutes, 30);
+    });
+
+    test('back-to-back tasks do not overlap', () {
+      final a = task('A', deadline: at(17), minutes: 60, startAt: at(14));
+      final b = task('B', deadline: at(17), minutes: 60, startAt: at(15));
+      expect(findOverlaps([a, b], const []), isEmpty);
+    });
+
+    test('fixed task overlapping a routine', () {
+      final lunch = RoutineBlock(id: 'r', name: 'Lunch', startMinute: 13 * 60, durationMinutes: 60);
+      final t = task('Sponsor', deadline: at(18), minutes: 60, startAt: at(13, 30));
+      final o = findOverlaps([t], [lunch]);
+      expect(o[t.id]!.single.otherName, 'Lunch');
+      expect(o[t.id]!.single.routine, isNotNull);
+      expect(o[t.id]!.single.minutes, 30);
+    });
+
+    test('routine on another weekday does not count', () {
+      // 6 Dec 2025 is a Saturday (6); routine runs Mon-Fri.
+      final r = RoutineBlock(
+          id: 'r', name: 'Class', startMinute: 13 * 60, durationMinutes: 60, weekdays: const {1, 2, 3, 4, 5});
+      final t = task('Sponsor', deadline: at(18), minutes: 60, startAt: at(13, 30));
+      expect(findOverlaps([t], [r]), isEmpty);
+    });
+
+    test('flexible and finished tasks are ignored', () {
+      final flex = task('Flex', deadline: at(17), minutes: 600);
+      final done = task('Done', deadline: at(17), minutes: 60, startAt: at(15), status: TaskStatus.done);
+      final fixed = task('Fixed', deadline: at(17), minutes: 60, startAt: at(15));
+      expect(findOverlaps([flex, done, fixed], const []), isEmpty);
+    });
   });
 
   group('Planner', () {
@@ -123,6 +256,29 @@ void main() {
       expect(plan.slots.firstWhere((s) => !s.isRoutine).start, DateTime(2025, 12, 5, 10));
     });
 
+    test('fixed-time tasks keep their slot and flexible tasks go around them', () {
+      final meeting = task('Meeting',
+          deadline: now.add(const Duration(hours: 3)), minutes: 60, startAt: DateTime(2025, 12, 5, 9, 30));
+      final work = task('Work', deadline: now.add(const Duration(hours: 5)), minutes: 60);
+      final plan = Planner.build(tasks: [meeting, work], routines: const [], settings: settings, now: now);
+      final m = plan.slots.where((s) => s.task?.id == meeting.id).single;
+      expect(m.start, DateTime(2025, 12, 5, 9, 30));
+      expect(m.end, DateTime(2025, 12, 5, 10, 30));
+      final w = plan.slots.where((s) => s.task?.id == work.id).toList();
+      // 09:00-09:30 before the meeting, then 10:30-11:00 after it.
+      expect(w.first.start, DateTime(2025, 12, 5, 9));
+      expect(w.first.end, DateTime(2025, 12, 5, 9, 30));
+      expect(plan.finishTimes[work.id], DateTime(2025, 12, 5, 11));
+    });
+
+    test('same deadline: higher score is placed first', () {
+      final d = now.add(const Duration(hours: 6));
+      final low = task('Low', deadline: d, minutes: 60, importance: 1);
+      final high = task('High', deadline: d, minutes: 60, importance: 5);
+      final plan = Planner.build(tasks: [low, high], routines: const [], settings: settings, now: now);
+      expect(plan.slots.first.task!.title, 'High');
+    });
+
     test('overdue tasks are reported separately', () {
       final t = task('Old', deadline: now.subtract(const Duration(days: 1)));
       final plan = Planner.build(tasks: [t], routines: const [], settings: settings, now: now);
@@ -133,15 +289,15 @@ void main() {
 
   group('Drop suggestions', () {
     test('suggests the low-priority task that frees enough time', () {
-      final high = task('Exam prep', deadline: now.add(const Duration(hours: 3)), minutes: 120, priority: Priority.high);
-      final low = task('Laundry', deadline: now.add(const Duration(hours: 2)), minutes: 90, priority: Priority.low);
+      final high = task('Exam prep', deadline: now.add(const Duration(hours: 3)), minutes: 120, importance: 5);
+      final low = task('Laundry', deadline: now.add(const Duration(hours: 2)), minutes: 90, importance: 1);
       final s = suggestDrops(tasks: [high, low], routines: const [], settings: settings, now: now);
       expect(s.map((x) => x.task.title), ['Laundry']);
       expect(s.first.reason, contains('Exam prep'));
     });
 
-    test('never suggests high priority tasks', () {
-      final a = task('A', deadline: now.add(const Duration(hours: 1)), minutes: 120, priority: Priority.high);
+    test('never suggests important (4-5) tasks', () {
+      final a = task('A', deadline: now.add(const Duration(hours: 1)), minutes: 120, importance: 5);
       final s = suggestDrops(tasks: [a], routines: const [], settings: settings, now: now);
       expect(s, isEmpty);
     });
@@ -190,6 +346,52 @@ void main() {
       expect(r.bars[2].late, 1); // Wednesday
     });
 
+    test('completed history for day, week and month', () {
+      Task done(String t, DateTime at, {int est = 30, int act = 30}) => task(t,
+          deadline: at.add(const Duration(hours: 1)),
+          minutes: est,
+          status: TaskStatus.done,
+          completedAt: at,
+          actual: act);
+      final tasks = [
+        done('today early', DateTime(2025, 12, 5, 8)),
+        done('today late', DateTime(2025, 12, 5, 8, 30), est: 30, act: 45),
+        done('tuesday', DateTime(2025, 12, 2, 10)),
+        done('last month', DateTime(2025, 11, 28, 10)),
+        task('pending', deadline: now),
+      ];
+
+      final day = completedHistory(tasks, ReportPeriod.day, now);
+      expect(day.count, 2);
+      expect(day.days.single.tasks.map((t) => t.title), ['today late', 'today early']); // newest first
+      expect(day.estimatedMinutes, 60);
+      expect(day.actualMinutes, 75);
+
+      final week = completedHistory(tasks, ReportPeriod.week, now);
+      expect(week.count, 3);
+      expect(week.days.map((d) => d.day), [DateTime(2025, 12, 5), DateTime(2025, 12, 2)]);
+
+      final month = completedHistory(tasks, ReportPeriod.month, now);
+      expect(month.count, 3);
+      final prevMonth = completedHistory(tasks, ReportPeriod.month, shiftPeriod(ReportPeriod.month, now, -1));
+      expect(prevMonth.days.single.tasks.single.title, 'last month');
+
+      final yesterday = completedHistory(tasks, ReportPeriod.day, shiftPeriod(ReportPeriod.day, now, -1));
+      expect(yesterday.count, 0);
+    });
+
+    test('report averages the score at completion', () {
+      final a = task('a', deadline: DateTime(2025, 12, 2, 12), status: TaskStatus.done,
+              completedAt: DateTime(2025, 12, 2, 10))
+          .copyWith(scoreAtCompletion: 80);
+      final b = task('b', deadline: DateTime(2025, 12, 3, 12), status: TaskStatus.done,
+              completedAt: DateTime(2025, 12, 3, 10))
+          .copyWith(scoreAtCompletion: 40);
+      final r = buildReport([a, b], ReportPeriod.week, now, now);
+      expect(r.averageScore, 60);
+      expect(r.highScoreDone, 1);
+    });
+
     test('monthly has one bar per week', () {
       final r = buildReport(const [], ReportPeriod.month, now, now);
       expect(r.start, DateTime(2025, 12, 1));
@@ -215,14 +417,14 @@ void main() {
       final id = state.allTasks.single.id;
       final result = await state.completeTask(id, actualMinutes: 60);
       expect(result.next, isNotNull);
-      expect(state.pendingTasks(TaskSort.deadline).single.deadline,
+      expect(state.pendingTasks(TaskSort.time).single.deadline,
           now.add(const Duration(days: 1, hours: 2)));
     });
 
     test('overrun reports tasks that no longer fit', () async {
       await state.saveTask(task('Slides', deadline: now.add(const Duration(hours: 1)), minutes: 30));
       await state.saveTask(task('Email', deadline: now.add(const Duration(hours: 2)), minutes: 60));
-      final slides = state.pendingTasks(TaskSort.deadline).first;
+      final slides = state.pendingTasks(TaskSort.time).first;
       // Slides really took 90 min: it's now 10:30 and Email (60 min) is due at 11:00.
       clock = now.add(const Duration(minutes: 90));
       final result = await state.completeTask(slides.id, actualMinutes: 90);
@@ -234,7 +436,7 @@ void main() {
       await state.saveTask(task('A', deadline: now.add(const Duration(hours: 2)), minutes: 60));
       // B due 11:15. Before: A 9-10, B 10-11 (fine). A needs +30: B ends 11:30 (late).
       await state.saveTask(task('B', deadline: now.add(const Duration(hours: 2, minutes: 15)), minutes: 60));
-      final a = state.pendingTasks(TaskSort.deadline).first;
+      final a = state.pendingTasks(TaskSort.time).first;
       expect(state.plan.atRisk, isEmpty);
       final atRisk = await state.addExtraTime(a.id, 30);
       expect(atRisk.map((t) => t.title), ['B']);
@@ -253,15 +455,30 @@ void main() {
       await state.saveTask(task('A', deadline: now.add(const Duration(hours: 5))));
       final id = state.allTasks.single.id;
       await state.dropTask(id);
-      expect(state.pendingTasks(TaskSort.smart), isEmpty);
+      expect(state.pendingTasks(TaskSort.priority), isEmpty);
       expect(state.report(ReportPeriod.week, now).dropped, 1);
     });
 
-    test('demo data loads', () async {
+    test('demo data loads and shows overlaps', () async {
       await state.loadDemoData();
       expect(state.allTasks, isNotEmpty);
       expect(state.routines, isNotEmpty);
       expect(state.report(ReportPeriod.week, now).done, greaterThan(0));
+      final names = state.overlaps.values.expand((l) => l).map((o) => o.otherName).toSet();
+      expect(names, containsAll(['Team meeting', 'Call with mentor', 'Lunch']));
+      expect(state.history(ReportPeriod.day, now).count, greaterThan(0));
+    });
+
+    test('completing stores the score; reopening clears it', () async {
+      await state.saveTask(task('A', deadline: now.add(const Duration(hours: 1)), importance: 5));
+      final id = state.allTasks.single.id;
+      final expected = state.scoreOf(state.taskById(id)!);
+      await state.completeTask(id);
+      expect(state.taskById(id)!.scoreAtCompletion, expected);
+      expect(state.history(ReportPeriod.day, now).count, 1);
+      await state.reopenTask(id);
+      expect(state.taskById(id)!.scoreAtCompletion, isNull);
+      expect(state.history(ReportPeriod.day, now).count, 0);
     });
   });
 
@@ -273,5 +490,18 @@ void main() {
     expect(back.recurrence, t.recurrence);
     expect(back.postponedAt, [now]);
     expect(back.deadline, now);
+    expect(back.importance, 3);
+    expect(back.startAt, isNull);
+
+    final fixed = Task.fromJson(t.copyWith(importance: 4, startAt: now).toJson());
+    expect(fixed.importance, 4);
+    expect(fixed.startAt, now);
+  });
+
+  test('build 1 tasks (high/medium/low priority) are migrated to importance', () {
+    final old = task('Old', deadline: now).toJson()..remove('importance');
+    expect(Task.fromJson({...old, 'priority': 'high'}).importance, 5);
+    expect(Task.fromJson({...old, 'priority': 'medium'}).importance, 3);
+    expect(Task.fromJson({...old, 'priority': 'low'}).importance, 1);
   });
 }

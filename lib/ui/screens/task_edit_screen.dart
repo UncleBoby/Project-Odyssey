@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../models/priority.dart';
+import '../../logic/priority_score.dart';
+import '../../models/importance.dart';
 import '../../models/recurrence.dart';
 import '../../models/task.dart';
 import '../../state/app_state.dart';
 import '../format.dart';
+import '../theme.dart';
+import '../widgets/badges.dart';
 import '../widgets/task_actions.dart';
 
 /// Add a task (task == null) or edit one.
@@ -24,7 +27,8 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
   late final _notes = TextEditingController(text: _original.notes);
   late DateTime _deadline = _original.deadline;
   late int _minutes = _original.estimatedMinutes;
-  late Priority _priority = _original.priority;
+  late int _importance = _original.importance;
+  late DateTime? _startAt = _original.startAt;
   late RecurrenceType _repeat = _original.recurrence.type;
   late int _interval = _original.recurrence.interval;
   late int? _reminder = _original.reminderMinutesBefore;
@@ -40,6 +44,14 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     super.dispose();
   }
 
+  /// The task as currently filled in (used for the live score preview).
+  Task get _draft => _original.copyWith(
+        deadline: _deadline,
+        estimatedMinutes: _minutes,
+        importance: _importance,
+        startAt: _startAt,
+      );
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final task = _original.copyWith(
@@ -47,7 +59,8 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
       notes: _notes.text.trim(),
       deadline: _deadline,
       estimatedMinutes: _minutes,
-      priority: _priority,
+      importance: _importance,
+      startAt: _startAt,
       recurrence: Recurrence(type: _repeat, interval: _interval),
       reminderMinutesBefore: _reminder,
     );
@@ -107,16 +120,64 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
               onChanged: (v) => setState(() => _minutes = v!),
             ),
           ),
-          const SizedBox(height: 8),
-          Text('Priority', style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 8),
-          SegmentedButton<Priority>(
-            segments: [
-              for (final p in Priority.values) ButtonSegment(value: p, label: Text(p.label)),
-            ],
-            selected: {_priority},
-            onSelectionChanged: (s) => setState(() => _priority = s.first),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.schedule),
+            title: const Text('Fixed start time'),
+            subtitle: Text(_startAt == null
+                ? 'Off: the planner picks a time'
+                : 'Starts ${formatDeadline(_startAt!, now)}\nEnds ${formatDeadline(_startAt!.add(Duration(minutes: _minutes)), now)}'),
+            trailing: Switch(
+              value: _startAt != null,
+              onChanged: (on) async {
+                if (!on) {
+                  setState(() => _startAt = null);
+                  return;
+                }
+                final initial = _deadline.subtract(Duration(minutes: _minutes));
+                final d = await pickDateTime(context, initial.isAfter(now) ? initial : now);
+                if (d != null) setState(() => _startAt = d);
+              },
+            ),
+            onTap: _startAt == null
+                ? null
+                : () async {
+                    final d = await pickDateTime(context, _startAt!);
+                    if (d != null) setState(() => _startAt = d);
+                  },
           ),
+          const SizedBox(height: 8),
+          Text('Importance: ${Importance.label(_importance)} ($_importance/5)',
+              style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 8),
+          SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: [
+              for (var i = Importance.min; i <= Importance.max; i++)
+                ButtonSegment(value: i, label: Text('$i'), tooltip: Importance.label(i)),
+            ],
+            selected: {_importance},
+            onSelectionChanged: (sel) => setState(() => _importance = sel.first),
+          ),
+          const SizedBox(height: 8),
+          Builder(builder: (context) {
+            final b = scoreBreakdown(_draft, now);
+            final color = AppTheme.scoreColor(b.total);
+            return Card(
+              color: color.withValues(alpha: 0.08),
+              child: ListTile(
+                leading: Icon(Icons.speed, color: color),
+                title: Text('Priority score: ${b.total}/100',
+                    style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+                subtitle: const Text('From importance, deadline closeness and postpones'),
+                trailing: IconButton(
+                  tooltip: 'How the score works',
+                  icon: const Icon(Icons.info_outline),
+                  onPressed: () => showScoreInfo(context, _draft, b),
+                ),
+              ),
+            );
+          }),
           const SizedBox(height: 8),
           ListTile(
             contentPadding: EdgeInsets.zero,

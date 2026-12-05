@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../logic/overlaps.dart';
 import '../../logic/planner.dart';
 import '../../state/app_state.dart';
 import '../format.dart';
 import '../theme.dart';
+import '../widgets/badges.dart';
 import '../widgets/task_actions.dart';
 
 /// The day plan: routines plus tasks placed in the gaps, for the next few days.
@@ -18,6 +20,7 @@ class TodayScreen extends StatelessWidget {
     final state = context.watch<AppState>();
     final now = state.now;
     final plan = state.plan;
+    final overlaps = state.overlaps;
     final today = DateTime(now.year, now.month, now.day);
 
     final children = <Widget>[];
@@ -50,7 +53,13 @@ class TodayScreen extends StatelessWidget {
         ));
       }
       for (final s in slots) {
-        children.add(_SlotTile(slot: s, plan: plan, now: now));
+        children.add(_SlotTile(
+          slot: s,
+          plan: plan,
+          now: now,
+          score: s.task == null ? null : state.scoreOf(s.task!),
+          overlaps: s.task == null ? const [] : overlaps[s.task!.id] ?? const [],
+        ));
       }
     }
 
@@ -72,13 +81,21 @@ class _SlotTile extends StatelessWidget {
   final ScheduledSlot slot;
   final Plan plan;
   final DateTime now;
-  const _SlotTile({required this.slot, required this.plan, required this.now});
+  final int? score;
+  final List<Overlap> overlaps;
+  const _SlotTile({
+    required this.slot,
+    required this.plan,
+    required this.now,
+    this.score,
+    this.overlaps = const [],
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final task = slot.task;
-    final color = slot.isRoutine ? AppTheme.routineColor : AppTheme.priorityColor(task!.priority);
+    final color = slot.isRoutine ? AppTheme.routineColor : AppTheme.scoreColor(score ?? 0);
     final atRisk = task != null && (plan.isAtRisk(task.id) || task.isOverdue(now));
     final isNow = !slot.start.isAfter(now) && slot.end.isAfter(now);
 
@@ -97,18 +114,29 @@ class _SlotTile extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(slot.title,
-                  style: slot.isRoutine
-                      ? theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)
-                      : theme.textTheme.bodyLarge),
+              Row(children: [
+                if (overlaps.isNotEmpty) ...[
+                  const Icon(Icons.warning_amber_rounded, size: 18, color: AppTheme.overlapColor),
+                  const SizedBox(width: 4),
+                ],
+                Expanded(
+                  child: Text(slot.title,
+                      style: slot.isRoutine
+                          ? theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)
+                          : theme.textTheme.bodyLarge),
+                ),
+              ]),
               Text(
                 [
                   '${formatTime(slot.start)} – ${formatTime(slot.end)}',
                   if (slot.isRoutine) 'routine',
+                  if (task != null && task.hasFixedStart) 'fixed',
+                  if (score != null) 'score $score',
                   if (task != null) 'due ${formatDeadline(task.deadline, now)}',
                 ].join(' · '),
                 style: theme.textTheme.bodySmall?.copyWith(color: atRisk ? AppTheme.atRiskColor : null),
               ),
+              if (overlaps.isNotEmpty) OverlapWarning(overlaps: overlaps),
             ]),
           ),
           if (isNow) Chip(label: const Text('Now'), visualDensity: VisualDensity.compact),

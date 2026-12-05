@@ -21,7 +21,9 @@ Task? nextOccurrence(Task finished, DateTime now) {
     notes: finished.notes,
     deadline: next,
     estimatedMinutes: finished.estimatedMinutes,
-    priority: finished.priority,
+    importance: finished.importance,
+    // A fixed start time moves with the deadline.
+    startAt: finished.startAt?.add(next.difference(finished.deadline)),
     recurrence: r,
     reminderMinutesBefore: finished.reminderMinutesBefore,
     createdAt: now,

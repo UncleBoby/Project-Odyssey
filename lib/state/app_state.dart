@@ -3,14 +3,14 @@ import 'package:flutter/foundation.dart';
 import '../data/repository.dart';
 import '../logic/demo_data.dart';
 import '../logic/ids.dart';
+import '../logic/overlaps.dart';
 import '../logic/planner.dart';
+import '../logic/priority_score.dart';
 import '../logic/recurrence_logic.dart';
 import '../logic/reports.dart';
 import '../logic/sorting.dart';
 import '../logic/suggestions.dart';
 import '../models/app_settings.dart';
-import '../models/priority.dart';
-import '../models/recurrence.dart';
 import '../models/routine_block.dart';
 import '../models/task.dart';
 import '../services/notification_service.dart';
@@ -59,8 +59,31 @@ class AppState extends ChangeNotifier {
       List.unmodifiable(List.of(_routines)..sort((a, b) => a.startMinute.compareTo(b.startMinute)));
   AppSettings get settings => _settings;
 
-  List<Task> pendingTasks(TaskSort sort) =>
-      sortTasks(_tasks.where((t) => t.isPending).toList(), sort, now);
+  /// The saved task-list sort: main key and "then by" key.
+  TaskSort get sortPrimary => TaskSort.fromName(_settings.sortPrimary, TaskSort.time);
+  TaskSort get sortSecondary => TaskSort.fromName(_settings.sortSecondary, TaskSort.priority);
+
+  Future<void> setSort(TaskSort primary, TaskSort secondary) => updateSettings(
+      _settings.copyWith(sortPrimary: primary.name, sortSecondary: secondary.name));
+
+  /// Pending tasks sorted by [primary] (default: the saved sort), then by [secondary].
+  List<Task> pendingTasks([TaskSort? primary, TaskSort? secondary]) => sortTasks(
+        _tasks.where((t) => t.isPending).toList(),
+        primary ?? sortPrimary,
+        now,
+        secondary: primary == null ? sortSecondary : secondary,
+      );
+
+  /// Priority score 0-100 (see logic/priority_score.dart).
+  int scoreOf(Task t) => priorityScore(t, now);
+  ScoreBreakdown scoreBreakdownOf(Task t) => scoreBreakdown(t, now);
+
+  /// Overlapping fixed-time tasks and routines, by task id.
+  Map<String, List<Overlap>> get overlaps => findOverlaps(_tasks, _routines);
+
+  /// Finished tasks in the day / week / month containing [anchor].
+  CompletedHistory history(ReportPeriod period, DateTime anchor) =>
+      completedHistory(_tasks, period, anchor);
 
   List<Task> get completedTasks => _tasks.where((t) => t.isDone).toList()
     ..sort((a, b) => b.completedAt!.compareTo(a.completedAt!));
@@ -136,30 +159,6 @@ class AppState extends ChangeNotifier {
         notificationId: newNotificationId(),
       );
 
-  Future<void> addTask({
-    required String title,
-    String notes = '',
-    required DateTime deadline,
-    required int estimatedMinutes,
-    Priority priority = Priority.medium,
-    Recurrence recurrence = Recurrence.none,
-    int? reminderMinutesBefore,
-  }) async {
-    _tasks.add(Task(
-      id: newId(),
-      title: title.trim(),
-      notes: notes.trim(),
-      deadline: deadline,
-      estimatedMinutes: estimatedMinutes,
-      priority: priority,
-      recurrence: recurrence,
-      reminderMinutesBefore: reminderMinutesBefore,
-      createdAt: now,
-      notificationId: newNotificationId(),
-    ));
-    await _changed();
-  }
-
   /// Insert or replace (matched by id).
   Future<void> saveTask(Task task) async {
     final i = _tasks.indexWhere((t) => t.id == task.id);
@@ -188,6 +187,7 @@ class AppState extends ChangeNotifier {
       status: TaskStatus.done,
       completedAt: now,
       actualMinutes: actualMinutes ?? t.plannedMinutes,
+      scoreAtCompletion: priorityScore(t, now),
     );
     _replace(done);
     var next = nextOccurrence(done, now);
@@ -248,7 +248,7 @@ class AppState extends ChangeNotifier {
   Future<void> reopenTask(String id) async {
     final t = taskById(id);
     if (t == null) return;
-    _replace(t.copyWith(status: TaskStatus.pending, completedAt: null, actualMinutes: null));
+    _replace(t.copyWith(status: TaskStatus.pending, completedAt: null, actualMinutes: null, scoreAtCompletion: null));
     await _changed();
   }
 

@@ -4,13 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
+import 'screens/history_screen.dart';
 import 'screens/reports_screen.dart';
 import 'screens/routine_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/tasks_screen.dart';
 import 'screens/today_screen.dart';
 
-/// Bottom navigation with the four main screens.
+/// Bottom navigation with the five main screens.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -22,7 +23,7 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   Timer? _tick;
 
-  static const _titles = ['Tasks', 'Schedule', 'Routine', 'Reports'];
+  static const _titles = ['Tasks', 'Schedule', 'Done', 'Routine', 'Reports'];
 
   @override
   void initState() {
@@ -59,6 +60,7 @@ class _HomeShellState extends State<HomeShell> {
           : IndexedStack(index: _index, children: const [
               TasksScreen(),
               TodayScreen(),
+              HistoryScreen(),
               RoutineScreen(),
               ReportsScreen(),
             ]),
@@ -68,6 +70,7 @@ class _HomeShellState extends State<HomeShell> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.checklist), label: 'Tasks'),
           NavigationDestination(icon: Icon(Icons.view_timeline_outlined), label: 'Schedule'),
+          NavigationDestination(icon: Icon(Icons.task_alt), label: 'Done'),
           NavigationDestination(icon: Icon(Icons.self_improvement), label: 'Routine'),
           NavigationDestination(icon: Icon(Icons.bar_chart), label: 'Reports'),
         ],

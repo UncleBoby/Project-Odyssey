@@ -1,4 +1,4 @@
-import 'priority.dart';
+import 'importance.dart';
 import 'recurrence.dart';
 
 enum TaskStatus { pending, done, dropped }
@@ -12,7 +12,15 @@ class Task {
 
   /// How long the user thinks it will take.
   final int estimatedMinutes;
-  final Priority priority;
+
+  /// 1 (low) to 5 (critical), chosen by the user. See [Importance].
+  final int importance;
+
+  /// Optional fixed start time (e.g. a meeting at 3 PM). Tasks with a start
+  /// time are not moved by the planner and can overlap with other things.
+  /// null = flexible: the planner picks when to do it.
+  final DateTime? startAt;
+
   final Recurrence recurrence;
 
   /// Alert this many minutes before the deadline. null = no alert.
@@ -24,6 +32,9 @@ class Task {
 
   /// How long it really took (asked when the task is marked done).
   final int? actualMinutes;
+
+  /// Priority score (0-100) at the moment the task was finished. For reports.
+  final int? scoreAtCompletion;
 
   /// Minutes added while working ("this is taking longer").
   final int extraMinutes;
@@ -49,13 +60,15 @@ class Task {
     this.notes = '',
     required this.deadline,
     required this.estimatedMinutes,
-    this.priority = Priority.medium,
+    this.importance = Importance.normal,
+    this.startAt,
     this.recurrence = Recurrence.none,
     this.reminderMinutesBefore = 30,
     this.status = TaskStatus.pending,
     required this.createdAt,
     this.completedAt,
     this.actualMinutes,
+    this.scoreAtCompletion,
     this.extraMinutes = 0,
     this.postponedAt = const [],
     this.keptAt,
@@ -66,9 +79,13 @@ class Task {
 
   bool get isPending => status == TaskStatus.pending;
   bool get isDone => status == TaskStatus.done;
+  bool get hasFixedStart => startAt != null;
 
   /// Estimate plus any time added while working on it.
   int get plannedMinutes => estimatedMinutes + extraMinutes;
+
+  /// End of a fixed-time task (null if flexible).
+  DateTime? get fixedEnd => startAt?.add(Duration(minutes: plannedMinutes));
 
   int get postponeCount => postponedAt.length;
 
@@ -95,12 +112,14 @@ class Task {
     String? notes,
     DateTime? deadline,
     int? estimatedMinutes,
-    Priority? priority,
+    int? importance,
+    Object? startAt = _unset,
     Recurrence? recurrence,
     Object? reminderMinutesBefore = _unset,
     TaskStatus? status,
     Object? completedAt = _unset,
     Object? actualMinutes = _unset,
+    Object? scoreAtCompletion = _unset,
     int? extraMinutes,
     List<DateTime>? postponedAt,
     Object? keptAt = _unset,
@@ -113,7 +132,8 @@ class Task {
       notes: notes ?? this.notes,
       deadline: deadline ?? this.deadline,
       estimatedMinutes: estimatedMinutes ?? this.estimatedMinutes,
-      priority: priority ?? this.priority,
+      importance: importance ?? this.importance,
+      startAt: identical(startAt, _unset) ? this.startAt : startAt as DateTime?,
       recurrence: recurrence ?? this.recurrence,
       reminderMinutesBefore: identical(reminderMinutesBefore, _unset)
           ? this.reminderMinutesBefore
@@ -124,6 +144,9 @@ class Task {
           identical(completedAt, _unset) ? this.completedAt : completedAt as DateTime?,
       actualMinutes:
           identical(actualMinutes, _unset) ? this.actualMinutes : actualMinutes as int?,
+      scoreAtCompletion: identical(scoreAtCompletion, _unset)
+          ? this.scoreAtCompletion
+          : scoreAtCompletion as int?,
       extraMinutes: extraMinutes ?? this.extraMinutes,
       postponedAt: postponedAt ?? this.postponedAt,
       keptAt: identical(keptAt, _unset) ? this.keptAt : keptAt as DateTime?,
@@ -139,13 +162,15 @@ class Task {
         'notes': notes,
         'deadline': deadline.toIso8601String(),
         'estimatedMinutes': estimatedMinutes,
-        'priority': priority.name,
+        'importance': importance,
+        'startAt': startAt?.toIso8601String(),
         'recurrence': recurrence.toJson(),
         'reminderMinutesBefore': reminderMinutesBefore,
         'status': status.name,
         'createdAt': createdAt.toIso8601String(),
         'completedAt': completedAt?.toIso8601String(),
         'actualMinutes': actualMinutes,
+        'scoreAtCompletion': scoreAtCompletion,
         'extraMinutes': extraMinutes,
         'postponedAt': postponedAt.map((d) => d.toIso8601String()).toList(),
         'keptAt': keptAt?.toIso8601String(),
@@ -162,7 +187,11 @@ class Task {
       notes: (j['notes'] as String?) ?? '',
       deadline: DateTime.parse(j['deadline'] as String),
       estimatedMinutes: j['estimatedMinutes'] as int,
-      priority: Priority.fromName(j['priority'] as String?),
+      // Build 1 saved 'priority' (high/medium/low); migrate to 5/3/1.
+      importance: j['importance'] != null
+          ? Importance.clampValue(j['importance'] as int)
+          : Importance.fromLegacyPriority(j['priority'] as String?),
+      startAt: d('startAt'),
       recurrence: Recurrence.fromJson(j['recurrence'] as Map<String, dynamic>?),
       reminderMinutesBefore: j['reminderMinutesBefore'] as int?,
       status: TaskStatus.values.firstWhere((s) => s.name == j['status'],
@@ -170,6 +199,7 @@ class Task {
       createdAt: DateTime.parse(j['createdAt'] as String),
       completedAt: d('completedAt'),
       actualMinutes: j['actualMinutes'] as int?,
+      scoreAtCompletion: j['scoreAtCompletion'] as int?,
       extraMinutes: (j['extraMinutes'] as int?) ?? 0,
       postponedAt: ((j['postponedAt'] as List?) ?? const [])
           .map((e) => DateTime.parse(e as String))

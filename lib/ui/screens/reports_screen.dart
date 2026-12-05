@@ -99,6 +99,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
               const SizedBox(height: 8),
               Text('On-time rate: ${(r.onTimeRate * 100).round()}%'),
             ],
+            if (r.averageScore != null) ...[
+              const SizedBox(height: 8),
+              Text('Average priority score of finished tasks: ${r.averageScore!.round()}/100 '
+                  '(${r.highScoreDone} scored 50 or more).'),
+            ],
             if (r.upcoming > 0) Text('${r.upcoming} more task${r.upcoming == 1 ? '' : 's'} due this period.'),
           ]),
         ),

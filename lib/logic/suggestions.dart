@@ -1,10 +1,11 @@
 import 'package:intl/intl.dart';
 
 import '../models/app_settings.dart';
-import '../models/priority.dart';
+import '../models/importance.dart';
 import '../models/routine_block.dart';
 import '../models/task.dart';
 import 'planner.dart';
+import 'priority_score.dart';
 
 /// "You could drop this task" — shown in a Keep / Remove dialog.
 class DropSuggestion {
@@ -24,8 +25,8 @@ const keepSnooze = Duration(hours: 24);
 ///
 /// 1. Build the plan. If some tasks will miss their deadline (at risk):
 ///    repeatedly pick the task whose removal puts the most tasks back on
-///    time, preferring low priority, often-postponed and least urgent tasks.
-///    High-priority tasks are never suggested.
+///    time, preferring the lowest priority score (see priority_score.dart).
+///    Tasks with importance 4-5 are never suggested.
 /// 2. If nothing is at risk, suggest tasks that look abandoned:
 ///    postponed 3+ times, or overdue for more than 2 days.
 List<DropSuggestion> suggestDrops({
@@ -37,7 +38,7 @@ List<DropSuggestion> suggestDrops({
 }) {
   final pending = tasks.where((t) => t.isPending).toList();
   bool eligible(Task t) =>
-      t.priority != Priority.high &&
+      t.importance < Importance.protectedFrom &&
       (t.keptAt == null || now.difference(t.keptAt!) > keepSnooze);
 
   Plan planFor(List<Task> ts) =>
@@ -59,7 +60,7 @@ List<DropSuggestion> suggestDrops({
       final p = planFor(without);
       final fixes = plan.atRisk.length - p.atRisk.length;
       if (fixes <= 0) continue;
-      final option = _Option(c, fixes, without, p);
+      final option = _Option(c, priorityScore(c, now), fixes, without, p);
       if (best == null || option.betterThan(best)) best = option;
     }
     if (best == null) break;
@@ -74,7 +75,7 @@ List<DropSuggestion> suggestDrops({
         'Removing it frees ${c.plannedMinutes} min so '
             '${saved.length == 1 ? '"${saved.first.title}"' : '${saved.length} other tasks'} '
             'can finish on time.',
-      '${c.priority.label} priority.',
+      'Priority score ${priorityScore(c, now)}/100 (importance ${c.importance}/5).',
       if (c.postponeCount > 0) 'Postponed ${c.postponeCount}×.',
     ];
     result.add(DropSuggestion(c, parts.join(' '), fixes: best.fixes));
@@ -98,19 +99,17 @@ List<DropSuggestion> suggestDrops({
 
 class _Option {
   final Task task;
+  final int score;
   final int fixes;
   final List<Task> remaining;
   final Plan plan;
-  _Option(this.task, this.fixes, this.remaining, this.plan);
+  _Option(this.task, this.score, this.fixes, this.remaining, this.plan);
 
-  /// Lowest priority first, then most tasks fixed, then most postponed,
+  /// Lowest priority score first, then most tasks fixed,
   /// then least urgent (latest deadline).
   bool betterThan(_Option o) {
-    if (task.priority != o.task.priority) return task.priority.index < o.task.priority.index;
+    if (score != o.score) return score < o.score;
     if (fixes != o.fixes) return fixes > o.fixes;
-    if (task.postponeCount != o.task.postponeCount) {
-      return task.postponeCount > o.task.postponeCount;
-    }
     return task.deadline.isAfter(o.task.deadline);
   }
 }

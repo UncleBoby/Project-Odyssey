@@ -11,17 +11,59 @@ void main() {
     final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier());
     await state.load();
     await state.loadDemoData();
+    // A tall phone so the whole demo list is built.
+    tester.view.physicalSize = const Size(1080, 6000);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
 
     await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
     await tester.pump();
 
     expect(find.text('Hackathon: finish app demo'), findsOneWidget);
 
-    for (final tab in ['Schedule', 'Routine', 'Reports', 'Tasks']) {
+    // Overlap warnings for the demo's fixed-time tasks.
+    expect(find.textContaining('Overlaps with'), findsWidgets);
+
+    for (final tab in ['Schedule', 'Done', 'Routine', 'Reports', 'Tasks']) {
       await tester.tap(find.widgetWithText(NavigationDestination, tab));
       await tester.pump();
       expect(tester.takeException(), isNull, reason: 'tab $tab');
     }
+  });
+
+  testWidgets('Done tab lists finished tasks by day/week/month', (tester) async {
+    final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier());
+    await state.load();
+    await state.saveTask(state.newTaskDraft().copyWith(title: 'Finished thing'));
+    await state.completeTask(state.allTasks.single.id, actualMinutes: 40);
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Done'));
+    await tester.pump();
+
+    expect(find.text('Finished thing'), findsOneWidget);
+    expect(find.textContaining('1 task done'), findsOneWidget);
+    for (final p in ['Week', 'Month', 'Day']) {
+      await tester.tap(find.text(p));
+      await tester.pump();
+      expect(find.text('Finished thing'), findsOneWidget, reason: p);
+    }
+  });
+
+  testWidgets('score badge opens the explanation', (tester) async {
+    final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier());
+    await state.load();
+    await state.saveTask(state.newTaskDraft().copyWith(title: 'Scored task', importance: 5));
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
+    await tester.pump();
+
+    final score = state.scoreOf(state.allTasks.single);
+    await tester.tap(find.text('$score'));
+    await tester.pumpAndSettle();
+    expect(find.text('Priority score: $score'), findsOneWidget);
+    expect(find.text('How it works'), findsOneWidget);
   });
 
   testWidgets('marking a task done from the list shows a message', (tester) async {
