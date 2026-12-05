@@ -1,4 +1,4 @@
-# Scheduler (hackathon, build 3.1)
+# Scheduler (hackathon, build 3.2)
 
 An Android task scheduler built with Flutter. The logic is finished and tested.
 The screens are plain Material 3, so they can be fully redesigned.
@@ -15,7 +15,7 @@ The screens are plain Material 3, so they can be fully redesigned.
 | 6 | Weekly and monthly report: done, on time, overdue, postponed, dropped, took longer, chart, estimate accuracy, average priority score | **Reports** tab |
 | 7 | Recurring tasks: every N days / weeks / months. The next copy is created when one is done. Upcoming copies show in the Schedule | Task editor → Repeat |
 | 8 | Deadline alerts: a notification N minutes before the deadline (per task, default in Settings) | Task editor → Alert |
-| 9 | Daily routine (shower, solat, meals…). Tasks are planned around it. The Schedule covers every day up to the last task (up to 60 days), with day navigation | **Routine** tab, and **Schedule** tab |
+| 9 | Daily routine (shower, solat, meals…). Tasks are planned around it. The Schedule covers the whole planning window (at least 14 days, up to 60), with day navigation | **Routine** tab, and **Schedule** tab |
 | 13 | **Splitting into chunks** on/off per task (default and smallest chunk size in Settings). Off = done in one continuous block | Task editor, Settings |
 | 10 | "How long did it take?" when a task is marked done, plus "Taking longer…" while working. Later tasks are rescheduled, and the user is warned if some tasks no longer fit | Tap ○ on a task, or the ⋮ menu |
 | 11 | Suggests which task to drop when overloaded (Keep / Postpone / Remove). Uses the priority score | Red banner on Tasks tab |
@@ -158,8 +158,15 @@ lib/
   planned as *preview* slots (`ScheduledSlot.preview`), so their time is reserved. A copy is
   never planned before the previous copy's deadline. Previews can't be tapped and are not
   counted as at risk; the real copy is still created when the current one is done.
-- **Schedule tab** (build 3): shows every day up to the last planned task, with ‹ › day
+- **Schedule tab** (build 3.2): shows every day of the planning window (from today through
+  the day after the latest deadline, at least 14 and at most 60 days), with ‹ › day
   navigation, a date picker and a Today button. Days without tasks show "Routine only".
+  Build 3 stopped at the last day with a task (at least 3 days). Tasks are packed into the
+  earliest free time, so with a light workload everything sat in the first 2–3 days and the
+  list (and the › button and date picker) ended there. That looked like the old 3-day cap.
+- **Version**: `pubspec.yaml` is `1.3.2+5` (build 3.2, version code 5) and Settings → About
+  shows it (`lib/logic/app_info.dart`). Bump both for every build you hand out, so Android
+  installs it as an update and testers can tell builds apart.
 - **Took longer**: marking a task done asks for the real duration. If it ran over, the
   app lists the tasks that no longer fit and offers drop suggestions. A recurring task
   also uses the real duration as the estimate for its next copy. "Taking longer…" adds

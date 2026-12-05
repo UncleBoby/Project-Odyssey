@@ -10,7 +10,7 @@ import '../widgets/badges.dart';
 import '../widgets/task_actions.dart';
 
 /// The plan, day by day: routines plus tasks placed in the gaps. Shows every
-/// day up to the last planned task (the planner looks up to 60 days ahead).
+/// day of the planning window (at least 14 days, up to 60), routine-only days too.
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
 
@@ -21,9 +21,6 @@ class TodayScreen extends StatefulWidget {
 class _TodayScreenState extends State<TodayScreen> {
   /// First day shown, as days after today (day navigation).
   int _from = 0;
-
-  /// Always show at least this many days, even if they have no tasks.
-  static const _minDays = 3;
 
   @override
   Widget build(BuildContext context) {
@@ -36,11 +33,9 @@ class _TodayScreenState extends State<TodayScreen> {
     final today = DateTime(now.year, now.month, now.day);
     DateTime dayAt(int d) => DateTime(today.year, today.month, today.day + d);
 
-    final lastTask = plan.lastTaskDay;
-    final lastIndex = (DateTime.utc(lastTask.year, lastTask.month, lastTask.day)
-            .difference(DateTime.utc(today.year, today.month, today.day))
-            .inDays)
-        .clamp(_minDays - 1, plan.days - 1);
+    // The whole planning window, not just up to the last task: tasks are
+    // packed into the earliest free time, so later days often have only routines.
+    final lastIndex = plan.days - 1;
     final from = _from.clamp(0, lastIndex);
 
     // Build a flat list of rows lazily: only the rows on screen are built.

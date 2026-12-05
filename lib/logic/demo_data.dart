@@ -75,6 +75,9 @@ List<Task> demoTasks(DateTime now) {
         rec: const Recurrence(type: RecurrenceType.weekly)),
     t('Clean room', at(0, 23), 60, 1, postponed: [at(-6, 21), at(-4, 21), at(-2, 21)]),
     t('Laundry', at(1, 21), 45, 2, postponed: [at(-3, 20), at(-1, 20)]),
+    // Later work, so the Schedule has tasks beyond the first few days
+    t('Mentor review session', at(8, 11), 60, 3, startAt: at(8, 10)),
+    t('Final project report', at(10, 17), 300, 4, notes: 'Due in 10 days'),
     // Fixed-time tasks (two overlap each other, one overlaps lunch)
     t('Team meeting', at(1, 16), 60, 4, startAt: at(1, 15)),
     t('Call with mentor', at(1, 16), 30, 4, startAt: at(1, 15, 30)),

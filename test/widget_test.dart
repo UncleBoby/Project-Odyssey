@@ -2,11 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:scheduler_app/data/repository.dart';
+import 'package:scheduler_app/logic/app_info.dart';
 import 'package:scheduler_app/main.dart';
 import 'package:scheduler_app/models/routine_block.dart';
 import 'package:scheduler_app/services/notification_service.dart';
 import 'package:scheduler_app/state/app_state.dart';
 import 'package:scheduler_app/ui/format.dart';
+import 'package:scheduler_app/ui/screens/settings_screen.dart';
 
 void main() {
   testWidgets('Routine tab flags overlapping routines; editor warns but allows saving', (tester) async {
@@ -65,9 +67,9 @@ void main() {
     await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
     await tester.pump();
 
-    final last = DateTime(2025, 12, 15);
-    expect(state.plan.lastTaskDay, last);
-    expect(find.textContaining('Planned through ${formatDayHeader(last, now)}'), findsOneWidget);
+    expect(state.plan.lastTaskDay, DateTime(2025, 12, 15));
+    final end = DateTime(2025, 12, 5 + state.plan.days - 1);
+    expect(find.textContaining('Planned through ${formatDayHeader(end, now)}'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Full day 9'), 400);
     expect(find.text('Full day 9'), findsOneWidget);
 
@@ -77,6 +79,73 @@ void main() {
     await tester.tap(find.byTooltip('Next day'));
     await tester.pump();
     expect(find.textContaining('From ${formatDayHeader(DateTime(2025, 12, 6), now)}'), findsOneWidget);
+  });
+
+  testWidgets('light workload: Schedule still reaches a deadline 10 days out (regression)', (tester) async {
+    // Fixed "now": Friday 5 Dec 2025, 09:00. One short task due in 10 days.
+    // It gets planned today, but the Schedule must still show the later days.
+    final now = DateTime(2025, 12, 5, 9);
+    final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier(), clock: () => now);
+    await state.load();
+    await state.saveRoutine(const RoutineBlock(id: 'l', name: 'Lunch', startMinute: 13 * 60, durationMinutes: 45));
+    await state.saveTask(state.newTaskDraft().copyWith(
+        title: 'Essay outline', estimatedMinutes: 30, deadline: DateTime(2025, 12, 15, 17)));
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
+    await tester.pump();
+
+    // The task itself is planned today...
+    expect(state.plan.lastTaskDay, DateTime(2025, 12, 5));
+    // ...but the window covers at least 14 days, through past the deadline.
+    expect(state.plan.days, greaterThanOrEqualTo(14));
+    final end = DateTime(2025, 12, 5 + state.plan.days - 1);
+    expect(end.isAfter(DateTime(2025, 12, 15)), isTrue);
+    expect(find.textContaining('Planned through ${formatDayHeader(end, now)}'), findsOneWidget);
+
+    // Day 4 and later are in the list (routine-only days).
+    final dec9 = formatDayHeader(DateTime(2025, 12, 9), now);
+    await tester.scrollUntilVisible(find.text(dec9), 400);
+    expect(find.text(dec9), findsOneWidget);
+
+    // "Next day" goes all the way to day 10 (the deadline) and beyond.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 20000));
+    await tester.pump();
+    for (var i = 0; i < 11; i++) {
+      await tester.tap(find.byTooltip('Next day'));
+      await tester.pump();
+    }
+    expect(find.textContaining('From ${formatDayHeader(DateTime(2025, 12, 16), now)}'), findsOneWidget);
+  });
+
+  testWidgets('demo data: Schedule covers at least 14 days; Settings shows the build', (tester) async {
+    final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier());
+    await state.load();
+    await state.loadDemoData();
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
+    await tester.pump();
+    expect(state.plan.days, greaterThanOrEqualTo(14));
+    // The demo has work 8 and 10 days out.
+    final now = state.now;
+    final today = DateTime(now.year, now.month, now.day);
+    expect(state.plan.lastTaskDay.difference(today).inDays, greaterThanOrEqualTo(8));
+
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
+    await tester.pump();
+    for (var i = 0; i < 13; i++) {
+      await tester.tap(find.byTooltip('Next day'));
+      await tester.pump();
+    }
+    final day13 = DateTime(today.year, today.month, today.day + 13);
+    expect(find.textContaining('From ${formatDayHeader(day13, now)}'), findsOneWidget);
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: state, child: const MaterialApp(home: SettingsScreen())));
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text(AppInfo.label), 300);
+    expect(find.text(AppInfo.label), findsOneWidget);
   });
 
   testWidgets('app starts, shows demo tasks and all tabs open', (tester) async {

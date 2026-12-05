@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../logic/app_info.dart';
 import '../../models/app_settings.dart';
 import '../../state/app_state.dart';
 import '../format.dart';
@@ -117,6 +118,12 @@ class SettingsScreen extends StatelessWidget {
           title: const Text('Delete everything'),
           onTap: () => _confirm(context, 'Delete everything?', 'All tasks and routines will be removed.',
               () => state.clearAll()),
+        ),
+        const _Header('About'),
+        const ListTile(
+          leading: Icon(Icons.info_outline),
+          title: Text(AppInfo.label),
+          subtitle: Text('Scheduler · hackathon build'),
         ),
       ]),
     );
