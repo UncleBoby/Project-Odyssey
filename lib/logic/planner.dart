@@ -269,7 +269,18 @@ class Planner {
             continue;
           }
           final from = fromIn(iv);
-          final take = math.min(available, remaining);
+          var take = math.min(available, remaining);
+          // Don't leave a tail shorter than a chunk: stop earlier so the
+          // last piece is a full chunk, or look for a gap that fits it all.
+          final left = remaining - take;
+          if (left > 0 && left < minChunk) {
+            final shorter = remaining - minChunk;
+            if (shorter < minChunk) {
+              i++;
+              continue;
+            }
+            take = shorter;
+          }
           final to = from.add(Duration(minutes: take));
           slots.add(ScheduledSlot.task(t, from, to, preview: isPreview));
           remaining -= take;

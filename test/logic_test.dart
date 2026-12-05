@@ -374,6 +374,22 @@ void main() {
         expect(split.unscheduled, isEmpty);
       });
 
+      test('no piece is shorter than the smallest chunk (no 5-minute tails)', () {
+        // Free 09:00-12:55 (235 min), then a routine. Task needs 240 min.
+        final r = RoutineBlock(id: 'r', name: 'Zohor', startMinute: 12 * 60 + 55, durationMinutes: 20);
+        final t = task('Demo', deadline: now.add(const Duration(hours: 10)), minutes: 240);
+        final plan = Planner.build(tasks: [t], routines: [r], settings: settings, now: now);
+        final parts = plan.slots.where((s) => s.task?.id == t.id).toList();
+        expect(parts.map((p) => p.minutes), [225, 15]);
+        for (final m in [15, 30, 45, 60]) {
+          final p = Planner.build(
+              tasks: [t], routines: [r], settings: settings.copyWith(minChunkMinutes: m), now: now);
+          final pieces = p.slots.where((s) => s.task?.id == t.id).map((s) => s.minutes).toList();
+          expect(pieces.every((x) => x >= m), isTrue, reason: 'chunk $m: $pieces');
+          expect(pieces.fold(0, (a, b) => a + b), 240);
+        }
+      });
+
       test('smallest chunk setting is respected', () {
         // Free 09:00-09:20, then a routine until 10:00.
         final r = RoutineBlock(id: 'r', name: 'Class', startMinute: 9 * 60 + 20, durationMinutes: 40);
