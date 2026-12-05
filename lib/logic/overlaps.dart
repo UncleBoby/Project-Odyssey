@@ -69,3 +69,76 @@ Map<String, List<Overlap>> findOverlaps(List<Task> tasks, List<RoutineBlock> rou
   }
   return result;
 }
+
+/// One clash between two routine blocks: [routine] overlaps [other] from
+/// [startMinute] to [endMinute] (minutes after midnight; [endMinute] can be
+/// past 1440 if the clash runs past midnight) on [weekdays] (1 = Mon … 7 = Sun,
+/// the day the clash starts).
+class RoutineOverlap {
+  final RoutineBlock routine;
+  final RoutineBlock other;
+  final int startMinute;
+  final int endMinute;
+  final Set<int> weekdays;
+
+  const RoutineOverlap({
+    required this.routine,
+    required this.other,
+    required this.startMinute,
+    required this.endMinute,
+    required this.weekdays,
+  });
+
+  int get minutes => endMinute - startMinute;
+
+  bool occursOn(DateTime day) => weekdays.contains(day.weekday);
+}
+
+/// Finds routine blocks that overlap each other on a day they both happen.
+///
+/// Times are compared across the whole week, so a block that runs past
+/// midnight (e.g. 23:30 for 60 min on Monday) also clashes with an early
+/// block on the next day. Back-to-back blocks (one ends 13:30, the next
+/// starts 13:30) do not count. A clash is listed under both routines, with
+/// the weekdays it happens on.
+Map<String, List<RoutineOverlap>> findRoutineOverlaps(List<RoutineBlock> routines) {
+  const day = 24 * 60, week = 7 * day;
+  final result = <String, List<RoutineOverlap>>{};
+
+  for (var i = 0; i < routines.length; i++) {
+    for (var j = i + 1; j < routines.length; j++) {
+      final a = routines[i], b = routines[j];
+      if (a.durationMinutes <= 0 || b.durationMinutes <= 0) continue;
+      // (start, end) minute-of-day of the clash -> weekdays it starts on.
+      final clashes = <(int, int), Set<int>>{};
+      for (final wa in a.weekdays) {
+        final aStart = (wa - 1) * day + a.startMinute;
+        final aEnd = aStart + a.durationMinutes;
+        for (final wb in b.weekdays) {
+          for (final shift in const [-week, 0, week]) {
+            final bStart = (wb - 1) * day + b.startMinute + shift;
+            final bEnd = bStart + b.durationMinutes;
+            final s = aStart > bStart ? aStart : bStart;
+            final e = aEnd < bEnd ? aEnd : bEnd;
+            if (s >= e) continue;
+            final startOfWeek = ((s % week) + week) % week;
+            final weekday = startOfWeek ~/ day + 1;
+            final startMin = startOfWeek % day;
+            (clashes[(startMin, startMin + (e - s))] ??= <int>{}).add(weekday);
+          }
+        }
+      }
+      for (final entry in clashes.entries) {
+        final (s, e) = entry.key;
+        (result[a.id] ??= []).add(RoutineOverlap(
+            routine: a, other: b, startMinute: s, endMinute: e, weekdays: entry.value));
+        (result[b.id] ??= []).add(RoutineOverlap(
+            routine: b, other: a, startMinute: s, endMinute: e, weekdays: entry.value));
+      }
+    }
+  }
+  for (final list in result.values) {
+    list.sort((x, y) => x.startMinute.compareTo(y.startMinute));
+  }
+  return result;
+}

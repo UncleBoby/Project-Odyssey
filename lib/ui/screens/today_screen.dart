@@ -31,6 +31,7 @@ class _TodayScreenState extends State<TodayScreen> {
     final now = state.now;
     final plan = state.plan;
     final overlaps = state.overlaps;
+    final routineOverlaps = state.routineOverlaps;
     final theme = Theme.of(context);
     final today = DateTime(now.year, now.month, now.day);
     DateTime dayAt(int d) => DateTime(today.year, today.month, today.day + d);
@@ -103,6 +104,11 @@ class _TodayScreenState extends State<TodayScreen> {
               now: now,
               score: s.task == null ? null : state.scoreOf(s.task!),
               overlaps: s.task == null || s.preview ? const [] : overlaps[s.task!.id] ?? const [],
+              routineOverlaps: s.routine == null
+                  ? const []
+                  : (routineOverlaps[s.routine!.id] ?? const <RoutineOverlap>[])
+                      .where((o) => o.occursOn(day))
+                      .toList(),
             ));
       }
     }
@@ -181,12 +187,14 @@ class _SlotTile extends StatelessWidget {
   final DateTime now;
   final int? score;
   final List<Overlap> overlaps;
+  final List<RoutineOverlap> routineOverlaps;
   const _SlotTile({
     required this.slot,
     required this.plan,
     required this.now,
     this.score,
     this.overlaps = const [],
+    this.routineOverlaps = const [],
   });
 
   @override
@@ -215,7 +223,7 @@ class _SlotTile extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                if (overlaps.isNotEmpty) ...[
+                if (overlaps.isNotEmpty || routineOverlaps.isNotEmpty) ...[
                   const Icon(Icons.warning_amber_rounded, size: 18, color: AppTheme.overlapColor),
                   const SizedBox(width: 4),
                 ],
@@ -238,6 +246,8 @@ class _SlotTile extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(color: atRisk ? AppTheme.atRiskColor : null),
               ),
               if (overlaps.isNotEmpty) OverlapWarning(overlaps: overlaps),
+              if (routineOverlaps.isNotEmpty)
+                RoutineOverlapWarning(overlaps: routineOverlaps, day: slot.start),
             ]),
           ),
           if (isNow) Chip(label: const Text('Now'), visualDensity: VisualDensity.compact),

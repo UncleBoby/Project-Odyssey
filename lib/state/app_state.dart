@@ -81,6 +81,9 @@ class AppState extends ChangeNotifier {
   /// Overlapping fixed-time tasks and routines, by task id.
   Map<String, List<Overlap>> get overlaps => findOverlaps(_tasks, _routines);
 
+  /// Routine blocks that overlap each other, by routine id.
+  Map<String, List<RoutineOverlap>> get routineOverlaps => findRoutineOverlaps(_routines);
+
   /// Finished tasks in the day / week / month containing [anchor].
   CompletedHistory history(ReportPeriod period, DateTime anchor) =>
       completedHistory(_tasks, period, anchor);

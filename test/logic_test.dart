@@ -706,4 +706,63 @@ void main() {
     expect(state.allTasks.every((t) => !t.allowSplit), isTrue);
     expect(await state.setSplitForAll(false), 0);
   });
+
+  group('Routine overlaps', () {
+    RoutineBlock r(String name, int h, int m, int dur, [Set<int> days = const {1, 2, 3, 4, 5, 6, 7}]) =>
+        RoutineBlock(id: name, name: name, startMinute: h * 60 + m, durationMinutes: dur, weekdays: days);
+
+    test('two routines that overlap are flagged on both, with time and days', () {
+      final gym = r('Gym', 17, 30, 60, {1, 3, 5});
+      final tuition = r('Tuition', 18, 0, 60, {1, 3});
+      final o = findRoutineOverlaps([gym, tuition]);
+      final g = o['Gym']!.single;
+      expect(g.other.name, 'Tuition');
+      expect(g.startMinute, 18 * 60);
+      expect(g.endMinute, 18 * 60 + 30);
+      expect(g.minutes, 30);
+      expect(g.weekdays, {1, 3}); // not Friday: no tuition then
+      expect(o['Tuition']!.single.other.name, 'Gym');
+    });
+
+    test('back-to-back routines do not overlap', () {
+      expect(findRoutineOverlaps([r('Zohor', 13, 15, 15), r('Lunch', 13, 30, 45)]), isEmpty);
+    });
+
+    test('same time on different days does not overlap', () {
+      expect(findRoutineOverlaps([r('Class', 9, 0, 60, {1, 2}), r('Football', 9, 0, 60, {6, 7})]), isEmpty);
+    });
+
+    test('a routine running past midnight clashes with the next morning', () {
+      // Monday 23:30-00:30 vs Tuesday 00:00-00:20.
+      final late = r('Night shift', 23, 30, 60, {1});
+      final early = r('Tahajjud', 0, 0, 20, {2});
+      final o = findRoutineOverlaps([late, early]);
+      final c = o['Night shift']!.single;
+      expect(c.weekdays, {2});
+      expect(c.startMinute, 0);
+      expect(c.minutes, 20);
+      // Sunday night into Monday wraps around the week.
+      final sunday = r('Sunday late', 23, 0, 120, {7});
+      final monday = r('Monday early', 0, 30, 30, {1});
+      expect(findRoutineOverlaps([sunday, monday])['Monday early']!.single.weekdays, {1});
+    });
+
+    test('one routine inside another; several clashes are all listed', () {
+      final block = r('Study block', 14, 0, 180);
+      final asar = r('Asar', 16, 45, 15);
+      final tea = r('Tea', 15, 0, 15);
+      final o = findRoutineOverlaps([block, asar, tea]);
+      expect(o['Study block']!.map((x) => x.other.name), ['Tea', 'Asar']); // by time
+      expect(o['Asar']!.single.minutes, 15);
+      expect(o.containsKey('Tea'), isTrue);
+    });
+
+    test('demo routine shows a clash (gym vs tuition)', () async {
+      final state = AppState(repository: InMemoryRepository(), notifier: NoopNotifier(), clock: () => now);
+      await state.load();
+      await state.loadDemoData();
+      final names = state.routineOverlaps.values.expand((l) => l).map((o) => o.other.name).toSet();
+      expect(names, {'Gym', 'Tuition class'});
+    });
+  });
 }

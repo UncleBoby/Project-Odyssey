@@ -2,9 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../logic/ids.dart';
+import '../../logic/overlaps.dart';
 import '../../models/routine_block.dart';
 import '../../state/app_state.dart';
 import '../format.dart';
+import '../theme.dart';
+import '../widgets/badges.dart';
 
 /// Daily routine: fixed blocks (shower, solat, lunch…) tasks are planned around.
 class RoutineScreen extends StatelessWidget {
@@ -14,6 +17,8 @@ class RoutineScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final routines = state.routines;
+    final overlaps = state.routineOverlaps;
+    final clashing = overlaps.length;
 
     return Scaffold(
       body: routines.isEmpty
@@ -29,15 +34,37 @@ class RoutineScreen extends StatelessWidget {
             )
           : ListView.builder(
               padding: const EdgeInsets.only(top: 8, bottom: 88),
-              itemCount: routines.length,
+              itemCount: routines.length + (clashing > 0 ? 1 : 0),
               itemBuilder: (context, i) {
-                final r = routines[i];
+                if (clashing > 0 && i == 0) {
+                  return Card(
+                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    color: AppTheme.overlapColor.withValues(alpha: 0.12),
+                    child: ListTile(
+                      leading: const Icon(Icons.warning_amber_rounded, color: AppTheme.overlapColor),
+                      title: Text('$clashing routine${clashing == 1 ? '' : 's'} overlap'),
+                      subtitle: const Text('Change a start time, length or day to fix it'),
+                    ),
+                  );
+                }
+                final r = routines[i - (clashing > 0 ? 1 : 0)];
+                final clashes = overlaps[r.id] ?? const <RoutineOverlap>[];
                 return ListTile(
                   leading: Text(formatMinuteOfDay(r.startMinute)),
-                  title: Text(r.name),
-                  subtitle: Text('${formatMinutes(r.durationMinutes)} · ${_daysLabel(r.weekdays)}'),
+                  title: Row(children: [
+                    if (clashes.isNotEmpty) ...[
+                      const Icon(Icons.warning_amber_rounded, size: 18, color: AppTheme.overlapColor),
+                      const SizedBox(width: 4),
+                    ],
+                    Expanded(child: Text(r.name)),
+                  ]),
+                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${formatMinutes(r.durationMinutes)} · ${formatWeekdays(r.weekdays)}'),
+                    if (clashes.isNotEmpty) RoutineOverlapWarning(overlaps: clashes),
+                  ]),
                   onTap: () => _edit(context, r),
                   trailing: IconButton(
+                    tooltip: 'Delete',
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () => state.deleteRoutine(r.id),
                   ),
@@ -52,18 +79,11 @@ class RoutineScreen extends StatelessWidget {
     );
   }
 
-  static String _daysLabel(Set<int> days) {
-    if (days.length == 7) return 'Every day';
-    if (days.length == 5 && days.containsAll({1, 2, 3, 4, 5})) return 'Weekdays';
-    if (days.length == 2 && days.containsAll({6, 7})) return 'Weekends';
-    final sorted = days.toList()..sort();
-    return sorted.map((d) => weekdayShort[d - 1]).join(', ');
-  }
-
   Future<void> _edit(BuildContext context, RoutineBlock? r) async {
+    final others = context.read<AppState>().routines.where((x) => x.id != r?.id).toList();
     final result = await showDialog<RoutineBlock>(
       context: context,
-      builder: (_) => _RoutineDialog(routine: r),
+      builder: (_) => _RoutineDialog(routine: r, others: others),
     );
     if (result != null && context.mounted) await context.read<AppState>().saveRoutine(result);
   }
@@ -71,7 +91,10 @@ class RoutineScreen extends StatelessWidget {
 
 class _RoutineDialog extends StatefulWidget {
   final RoutineBlock? routine;
-  const _RoutineDialog({this.routine});
+
+  /// The other routines, to warn about overlaps while editing.
+  final List<RoutineBlock> others;
+  const _RoutineDialog({this.routine, this.others = const []});
 
   @override
   State<_RoutineDialog> createState() => _RoutineDialogState();
@@ -79,11 +102,20 @@ class _RoutineDialog extends StatefulWidget {
 
 class _RoutineDialogState extends State<_RoutineDialog> {
   late final _name = TextEditingController(text: widget.routine?.name ?? '');
+  late final String _id = widget.routine?.id ?? newId();
   late int _start = widget.routine?.startMinute ?? 7 * 60;
   late int _duration = widget.routine?.durationMinutes ?? 30;
   late final Set<int> _days = {...(widget.routine?.weekdays ?? const {1, 2, 3, 4, 5, 6, 7})};
 
   static const _presets = ['Shower', 'Solat', 'Breakfast', 'Lunch', 'Dinner', 'Class', 'Gym', 'Commute'];
+
+  RoutineBlock get _draft => RoutineBlock(
+        id: _id,
+        name: _name.text.trim().isEmpty ? 'This routine' : _name.text.trim(),
+        startMinute: _start,
+        durationMinutes: _duration,
+        weekdays: {..._days},
+      );
 
   @override
   void dispose() {
@@ -94,6 +126,9 @@ class _RoutineDialogState extends State<_RoutineDialog> {
   @override
   Widget build(BuildContext context) {
     final durations = {5, 10, 15, 20, 30, 45, 60, 90, 120, 180, _duration}.toList()..sort();
+    final clashes = _days.isEmpty
+        ? const <RoutineOverlap>[]
+        : findRoutineOverlaps([...widget.others, _draft])[_id] ?? const <RoutineOverlap>[];
     return AlertDialog(
       title: Text(widget.routine == null ? 'New routine' : 'Edit routine'),
       content: SingleChildScrollView(
@@ -134,6 +169,13 @@ class _RoutineDialogState extends State<_RoutineDialog> {
                 onSelected: (v) => setState(() => v ? _days.add(d) : _days.remove(d)),
               ),
           ]),
+          if (clashes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text('This overlaps another routine. You can still save it.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppTheme.overlapColor, fontWeight: FontWeight.bold)),
+            RoutineOverlapWarning(overlaps: clashes),
+          ],
         ]),
       ),
       actions: [
@@ -141,17 +183,8 @@ class _RoutineDialogState extends State<_RoutineDialog> {
         FilledButton(
           onPressed: _name.text.trim().isEmpty || _days.isEmpty
               ? null
-              : () => Navigator.pop(
-                    context,
-                    RoutineBlock(
-                      id: widget.routine?.id ?? newId(),
-                      name: _name.text.trim(),
-                      startMinute: _start,
-                      durationMinutes: _duration,
-                      weekdays: _days,
-                    ),
-                  ),
-          child: const Text('Save'),
+              : () => Navigator.pop(context, _draft),
+          child: Text(clashes.isEmpty ? 'Save' : 'Save anyway'),
         ),
       ],
     );

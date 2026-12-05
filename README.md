@@ -1,4 +1,4 @@
-# Scheduler (hackathon, build 3)
+# Scheduler (hackathon, build 3.1)
 
 An Android task scheduler built with Flutter. The logic is finished and tested.
 The screens are plain Material 3, so they can be fully redesigned.
@@ -10,7 +10,7 @@ The screens are plain Material 3, so they can be fully redesigned.
 | 1 | Tasks with deadline, estimated duration, importance (1–5) and an optional **fixed start time** | Task editor |
 | 2 | **Priority score 0–100** on every task (formula below). Tap the coloured number to see how it was made | Tasks tab, Task editor |
 | 3 | **Sort by two properties**: "Sort by [Time] then [Priority score]". Keys: Time, Priority score, Duration, Importance. The choice is saved | Tasks tab, top row |
-| 4 | **Overlap warning**: fixed-time tasks that clash with each other or with a routine get a ⚠ and "Overlaps with X" | Tasks tab and Schedule tab |
+| 4 | **Overlap warning**: fixed-time tasks that clash with each other or with a routine, and routines that clash with each other, get a ⚠ and "Overlaps with X" | Tasks, Schedule and Routine tabs, routine editor |
 | 5 | **Done tab**: every finished task for a Day / Week / Month, with ‹ › to go back. Shows the completion time, how long it took against the estimate, and late or on time | **Done** tab |
 | 6 | Weekly and monthly report: done, on time, overdue, postponed, dropped, took longer, chart, estimate accuracy, average priority score | **Reports** tab |
 | 7 | Recurring tasks: every N days / weeks / months. The next copy is created when one is done. Upcoming copies show in the Schedule | Task editor → Repeat |
@@ -69,6 +69,14 @@ between two tasks is listed under both. Routines are checked on every day the ta
 and only on the routine's weekdays. Back-to-back slots (one ends 3:00, next starts 3:00)
 do not count.
 
+**Routine vs routine** (build 3.1): `findRoutineOverlaps(routines)` returns the clashes per routine id,
+with the clash time and the weekdays it happens on (only days both routines run). Times are compared
+across the week, so a routine that runs past midnight also clashes with an early one the next day.
+The Routine tab shows a banner ("2 routines overlap") and a ⚠ line on each routine, the routine editor
+warns while you edit and the button becomes *Save anyway* (saving is still allowed), and the Schedule
+shows the ⚠ on routine slots on the days they clash. The demo has *Tuition class* (Mon, Wed 18:00)
+overlapping *Gym* (Mon, Wed, Fri 17:30). The planner simply treats both as busy time.
+
 ## Run it
 
 ```powershell
@@ -94,7 +102,7 @@ lib/
   logic/                     Pure Dart, unit tested in test/logic_test.dart
     priority_score.dart      The 0–100 score and its breakdown
     sorting.dart             Two-level sort
-    overlaps.dart            Fixed-time clash detection
+    overlaps.dart            Clash detection: fixed-time tasks, and routine vs routine
     planner.dart             Builds the schedule: fixed tasks first, others around them and routines,
                              split or whole, recurring previews, 14-60 day window
     suggestions.dart         "What to drop" when overloaded

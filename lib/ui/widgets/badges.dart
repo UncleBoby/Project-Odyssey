@@ -148,3 +148,35 @@ class OverlapWarning extends StatelessWidget {
     ]);
   }
 }
+
+/// "⚠ Overlaps with Gym · 6:00–6:30 PM · Mon, Wed", one line per clash.
+/// [day]: only show clashes on that day (used by the Schedule), and leave the
+/// weekdays out.
+class RoutineOverlapWarning extends StatelessWidget {
+  final List<RoutineOverlap> overlaps;
+  final DateTime? day;
+  const RoutineOverlapWarning({super.key, required this.overlaps, this.day});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.overlapColor);
+    final shown = day == null ? overlaps : overlaps.where((o) => o.occursOn(day!)).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final o in shown.take(3))
+        Row(children: [
+          const Icon(Icons.warning_amber_rounded, size: 14, color: AppTheme.overlapColor),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              'Overlaps with ${o.other.name} · '
+              '${formatMinuteOfDay(o.startMinute % 1440)}–${formatMinuteOfDay(o.endMinute % 1440)}'
+              '${day == null ? ' · ${formatWeekdays(o.weekdays)}' : ''}',
+              style: style,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ]),
+      if (shown.length > 3) Text('+${shown.length - 3} more overlaps', style: style),
+    ]);
+  }
+}

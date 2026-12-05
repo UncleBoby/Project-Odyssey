@@ -18,6 +18,8 @@ List<RoutineBlock> demoRoutines() {
     r('Dinner', 19, 40, 40),
     r('Solat Isyak', 20, 40, 15),
     r('Gym', 17, 30, 60, {1, 3, 5}),
+    // Overlaps the gym on Mon and Wed (shows the routine overlap warning).
+    r('Tuition class', 18, 0, 60, {1, 3}),
   ];
 }
 

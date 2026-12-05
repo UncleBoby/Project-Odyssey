@@ -63,3 +63,12 @@ String reminderLabel(int? m) {
   if (m == 0) return 'At deadline';
   return '${m >= 1440 ? '1 day' : formatMinutes(m)} before';
 }
+
+/// "Every day", "Weekdays", "Weekends" or "Mon, Wed".
+String formatWeekdays(Set<int> days) {
+  if (days.length == 7) return 'Every day';
+  if (days.length == 5 && days.containsAll({1, 2, 3, 4, 5})) return 'Weekdays';
+  if (days.length == 2 && days.containsAll({6, 7})) return 'Weekends';
+  final sorted = days.toList()..sort();
+  return sorted.map((d) => weekdayShort[d - 1]).join(', ');
+}
