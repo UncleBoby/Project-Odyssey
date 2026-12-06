@@ -180,6 +180,8 @@ class TaskTile extends StatelessWidget {
       else
         formatMinutes(task.plannedMinutes),
       if (task.hasFixedStart) formatMinutes(task.plannedMinutes),
+      if (task.hasWindow)
+        'between ${formatDeadline(task.earliestStart!, now)} and ${formatDeadline(task.deadline, now)}',
       if (!task.allowSplit && !task.hasFixedStart) 'one block',
       'importance ${task.importance}/5',
       if (task.postponeCount > 0) 'postponed ${task.postponeCount}×',
@@ -255,6 +257,8 @@ class _TaskMenu extends StatelessWidget {
             await postponeFlow(context, task);
           case 'edit':
             await openTaskEditor(context, task);
+          case 'drop':
+            await dropTaskFlow(context, task);
           case 'delete':
             await state.deleteTask(task.id);
         }
@@ -264,7 +268,8 @@ class _TaskMenu extends StatelessWidget {
         PopupMenuItem(value: 'more', child: Text('Taking longer…')),
         PopupMenuItem(value: 'postpone', child: Text('Postpone')),
         PopupMenuItem(value: 'edit', child: Text('Edit')),
-        PopupMenuItem(value: 'delete', child: Text('Delete')),
+        PopupMenuItem(value: 'drop', child: Text('Drop (keep in reports)')),
+        PopupMenuItem(value: 'delete', child: Text('Delete for good')),
       ],
     );
   }

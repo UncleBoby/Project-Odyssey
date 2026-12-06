@@ -59,7 +59,8 @@ class RoutineScreen extends StatelessWidget {
                     Expanded(child: Text(r.name)),
                   ]),
                   subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${formatMinutes(r.durationMinutes)} · ${formatWeekdays(r.weekdays)}'),
+                    Text('${formatMinutes(r.durationMinutes)} · ${formatWeekdays(r.weekdays)}'
+                        '${r.allowTaskOverlap ? ' · can overlap tasks' : ''}'),
                     if (clashes.isNotEmpty) RoutineOverlapWarning(overlaps: clashes),
                   ]),
                   onTap: () => _edit(context, r),
@@ -106,6 +107,7 @@ class _RoutineDialogState extends State<_RoutineDialog> {
   late int _start = widget.routine?.startMinute ?? 7 * 60;
   late int _duration = widget.routine?.durationMinutes ?? 30;
   late final Set<int> _days = {...(widget.routine?.weekdays ?? const {1, 2, 3, 4, 5, 6, 7})};
+  late bool _allowTaskOverlap = widget.routine?.allowTaskOverlap ?? false;
 
   static const _presets = ['Shower', 'Solat', 'Breakfast', 'Lunch', 'Dinner', 'Class', 'Gym', 'Commute'];
 
@@ -115,6 +117,7 @@ class _RoutineDialogState extends State<_RoutineDialog> {
         startMinute: _start,
         durationMinutes: _duration,
         weekdays: {..._days},
+        allowTaskOverlap: _allowTaskOverlap,
       );
 
   @override
@@ -169,6 +172,14 @@ class _RoutineDialogState extends State<_RoutineDialog> {
                 onSelected: (v) => setState(() => v ? _days.add(d) : _days.remove(d)),
               ),
           ]),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Can overlap with tasks'),
+            subtitle: const Text('E.g. a prayer you can do during an outing. Tasks can be planned '
+                'over it, with no overlap warning.'),
+            value: _allowTaskOverlap,
+            onChanged: (v) => setState(() => _allowTaskOverlap = v),
+          ),
           if (clashes.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text('This overlaps another routine. You can still save it.',

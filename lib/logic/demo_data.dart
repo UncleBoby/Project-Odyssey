@@ -6,17 +6,26 @@ import 'priority_score.dart';
 
 /// Sample routine for a demo (Malaysian student/office day).
 List<RoutineBlock> demoRoutines() {
-  RoutineBlock r(String name, int h, int m, int dur, [Set<int> days = const {1, 2, 3, 4, 5, 6, 7}]) =>
-      RoutineBlock(id: newId(), name: name, startMinute: h * 60 + m, durationMinutes: dur, weekdays: days);
+  RoutineBlock r(String name, int h, int m, int dur,
+          [Set<int> days = const {1, 2, 3, 4, 5, 6, 7}, bool duringTasks = false]) =>
+      RoutineBlock(
+          id: newId(),
+          name: name,
+          startMinute: h * 60 + m,
+          durationMinutes: dur,
+          weekdays: days,
+          allowTaskOverlap: duringTasks);
+  const every = {1, 2, 3, 4, 5, 6, 7};
   return [
     r('Subuh + shower', 6, 0, 30),
     r('Breakfast', 7, 30, 30),
-    r('Solat Zohor', 13, 15, 15),
+    // Prayers can be done during a task (e.g. an outing): they don't block time.
+    r('Solat Zohor', 13, 15, 15, every, true),
     r('Lunch', 13, 30, 45),
-    r('Solat Asar', 16, 45, 15),
-    r('Solat Maghrib', 19, 20, 15),
+    r('Solat Asar', 16, 45, 15, every, true),
+    r('Solat Maghrib', 19, 20, 15, every, true),
     r('Dinner', 19, 40, 40),
-    r('Solat Isyak', 20, 40, 15),
+    r('Solat Isyak', 20, 40, 15, every, true),
     r('Gym', 17, 30, 60, {1, 3, 5}),
     // Overlaps the gym on Mon and Wed (shows the routine overlap warning).
     r('Tuition class', 18, 0, 60, {1, 3}),
@@ -36,6 +45,8 @@ List<Task> demoTasks(DateTime now) {
           int? actual,
           List<DateTime> postponed = const [],
           DateTime? startAt,
+          DateTime? earliestStart,
+          DateTime? droppedAt,
           String notes = ''}) {
     final task =
       Task(
@@ -46,6 +57,8 @@ List<Task> demoTasks(DateTime now) {
         estimatedMinutes: minutes,
         importance: p,
         startAt: startAt,
+        earliestStart: earliestStart,
+        droppedAt: droppedAt,
         recurrence: rec,
         reminderMinutesBefore: 30,
         status: status,
@@ -82,9 +95,14 @@ List<Task> demoTasks(DateTime now) {
     t('Team meeting', at(1, 16), 60, 4, startAt: at(1, 15)),
     t('Call with mentor', at(1, 16), 30, 4, startAt: at(1, 15, 30)),
     t('Lunch with sponsor', at(1, 14, 30), 60, 3, startAt: at(1, 13, 30)),
+    // Fixed outing during Solat Asar: shown as a note, not a warning.
+    t('Family outing', at(2, 18, 30), 150, 2, startAt: at(2, 16)),
+    // Only between 9 AM and noon the day after tomorrow.
+    t('Print pitch handouts', at(2, 12), 30, 3, earliestStart: at(2, 9)),
     // Overdue
     t('Return library book', at(-3, 17), 20, 1),
     // History for reports
+    t('Design club poster', at(-1, 12), 30, 1, status: TaskStatus.dropped, droppedAt: at(-2, 10)),
     t('Team kickoff meeting', at(-6, 10), 60, 5,
         status: TaskStatus.done, completedAt: at(-6, 10), actual: 60),
     t('Set up Flutter', at(-5, 18), 60, 5,

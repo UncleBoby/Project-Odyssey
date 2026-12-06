@@ -21,7 +21,8 @@ class SettingsScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: ListView(children: [
+      // SafeArea keeps the last rows clear of Android's navigation bar.
+      body: SafeArea(top: false, child: ListView(children: [
         const _Header('Planning'),
         ListTile(
           leading: const Icon(Icons.wb_sunny_outlined),
@@ -125,7 +126,7 @@ class SettingsScreen extends StatelessWidget {
           title: Text(AppInfo.label),
           subtitle: Text('Scheduler · hackathon build'),
         ),
-      ]),
+      ])),
     );
   }
 

@@ -130,7 +130,10 @@ class CompletedHistory {
   /// the most recently finished task comes first.
   final List<CompletedDay> days;
 
-  const CompletedHistory(this.period, this.start, this.end, this.days);
+  /// Tasks the user dropped in this period, most recently dropped first.
+  final List<Task> dropped;
+
+  const CompletedHistory(this.period, this.start, this.end, this.days, [this.dropped = const []]);
 
   String get title => periodTitle(period, start);
   int get count => days.fold(0, (n, d) => n + d.tasks.length);
@@ -164,7 +167,12 @@ CompletedHistory completedHistory(List<Task> tasks, ReportPeriod period, DateTim
   }
   final days = byDay.entries.map((e) => CompletedDay(e.key, e.value)).toList()
     ..sort((a, b) => b.day.compareTo(a.day));
-  return CompletedHistory(period, start, end, days);
+  final dropped = tasks
+      .where((t) => t.status == TaskStatus.dropped && t.droppedAt != null &&
+          !t.droppedAt!.isBefore(start) && t.droppedAt!.isBefore(end))
+      .toList()
+    ..sort((a, b) => b.droppedAt!.compareTo(a.droppedAt!));
+  return CompletedHistory(period, start, end, days, dropped);
 }
 
 PeriodReport buildReport(List<Task> tasks, ReportPeriod period, DateTime anchor, DateTime now) {

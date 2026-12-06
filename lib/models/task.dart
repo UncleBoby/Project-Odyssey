@@ -21,6 +21,11 @@ class Task {
   /// null = flexible: the planner picks when to do it.
   final DateTime? startAt;
 
+  /// Optional "not before" time for a flexible task: the planner only uses
+  /// the time between this and the deadline (e.g. "between 2 PM and 6 PM").
+  /// Ignored when [startAt] is set. null = any time before the deadline.
+  final DateTime? earliestStart;
+
   /// May the planner split this task into chunks across several free gaps?
   /// false = it must be done in one go (one continuous block).
   final bool allowSplit;
@@ -66,6 +71,7 @@ class Task {
     required this.estimatedMinutes,
     this.importance = Importance.normal,
     this.startAt,
+    this.earliestStart,
     this.allowSplit = true,
     this.recurrence = Recurrence.none,
     this.reminderMinutesBefore = 30,
@@ -85,6 +91,9 @@ class Task {
   bool get isPending => status == TaskStatus.pending;
   bool get isDone => status == TaskStatus.done;
   bool get hasFixedStart => startAt != null;
+
+  /// A flexible task limited to a time window (earliest start .. deadline).
+  bool get hasWindow => earliestStart != null && startAt == null;
 
   /// Estimate plus any time added while working on it.
   int get plannedMinutes => estimatedMinutes + extraMinutes;
@@ -119,6 +128,7 @@ class Task {
     int? estimatedMinutes,
     int? importance,
     Object? startAt = _unset,
+    Object? earliestStart = _unset,
     bool? allowSplit,
     Recurrence? recurrence,
     Object? reminderMinutesBefore = _unset,
@@ -140,6 +150,8 @@ class Task {
       estimatedMinutes: estimatedMinutes ?? this.estimatedMinutes,
       importance: importance ?? this.importance,
       startAt: identical(startAt, _unset) ? this.startAt : startAt as DateTime?,
+      earliestStart:
+          identical(earliestStart, _unset) ? this.earliestStart : earliestStart as DateTime?,
       allowSplit: allowSplit ?? this.allowSplit,
       recurrence: recurrence ?? this.recurrence,
       reminderMinutesBefore: identical(reminderMinutesBefore, _unset)
@@ -171,6 +183,7 @@ class Task {
         'estimatedMinutes': estimatedMinutes,
         'importance': importance,
         'startAt': startAt?.toIso8601String(),
+        'earliestStart': earliestStart?.toIso8601String(),
         'allowSplit': allowSplit,
         'recurrence': recurrence.toJson(),
         'reminderMinutesBefore': reminderMinutesBefore,
@@ -200,6 +213,7 @@ class Task {
           ? Importance.clampValue(j['importance'] as int)
           : Importance.fromLegacyPriority(j['priority'] as String?),
       startAt: d('startAt'),
+      earliestStart: d('earliestStart'), // not saved before build 3.3
       allowSplit: (j['allowSplit'] as bool?) ?? true, // not saved before build 3
       recurrence: Recurrence.fromJson(j['recurrence'] as Map<String, dynamic>?),
       reminderMinutesBefore: j['reminderMinutesBefore'] as int?,

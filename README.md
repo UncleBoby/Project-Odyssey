@@ -1,4 +1,4 @@
-# Scheduler (hackathon, build 3.2)
+# Scheduler (hackathon, build 3.3)
 
 An Android task scheduler built with Flutter. The logic is finished and tested.
 The screens are plain Material 3, so they can be fully redesigned.
@@ -7,24 +7,27 @@ The screens are plain Material 3, so they can be fully redesigned.
 
 | # | Feature | Where to see it |
 |---|---------|-----------------|
-| 1 | Tasks with deadline, estimated duration, importance (1–5) and an optional **fixed start time** | Task editor |
+| 1 | Tasks with deadline, estimated duration and importance (1–5). **When**: *Any time* (before the deadline), *Between* (an earliest start and the deadline, e.g. 2–6 PM) or a *Fixed time*. Save is in the top bar | Task editor |
 | 2 | **Priority score 0–100** on every task (formula below). Tap the coloured number to see how it was made | Tasks tab, Task editor |
 | 3 | **Sort by two properties**: "Sort by [Time] then [Priority score]". Keys: Time, Priority score, Duration, Importance. The choice is saved | Tasks tab, top row |
 | 4 | **Overlap warning**: fixed-time tasks that clash with each other or with a routine, and routines that clash with each other, get a ⚠ and "Overlaps with X" | Tasks, Schedule and Routine tabs, routine editor |
-| 5 | **Done tab**: every finished task for a Day / Week / Month, with ‹ › to go back. Shows the completion time, how long it took against the estimate, and late or on time | **Done** tab |
+| 5 | **Done tab**: every finished task for a Day / Week / Month, with ‹ › to go back. Shows the completion time, how long it took against the estimate, and late or on time. Dropped tasks are listed below, with Restore | **Done** tab |
 | 6 | Weekly and monthly report: done, on time, overdue, postponed, dropped, took longer, chart, estimate accuracy, average priority score | **Reports** tab |
 | 7 | Recurring tasks: every N days / weeks / months. The next copy is created when one is done. Upcoming copies show in the Schedule | Task editor → Repeat |
 | 8 | Deadline alerts: a notification N minutes before the deadline (per task, default in Settings) | Task editor → Alert |
-| 9 | Daily routine (shower, solat, meals…). Tasks are planned around it. The Schedule covers the whole planning window (at least 14 days, up to 60), with day navigation | **Routine** tab, and **Schedule** tab |
+| 9 | Daily routine (shower, solat, meals…). Tasks are planned around it, unless the routine is marked **Can overlap with tasks** (e.g. a prayer during an outing). The Schedule covers the whole planning window (at least 14 days, up to 60), with day navigation. Tap a day to collapse it, or Collapse all / Expand all | **Routine** tab, and **Schedule** tab |
 | 13 | **Splitting into chunks** on/off per task (default and smallest chunk size in Settings). Off = done in one continuous block | Task editor, Settings |
 | 10 | "How long did it take?" when a task is marked done, plus "Taking longer…" while working. Later tasks are rescheduled, and the user is warned if some tasks no longer fit | Tap ○ on a task, or the ⋮ menu |
 | 11 | Suggests which task to drop when overloaded (Keep / Postpone / Remove). Uses the priority score | Red banner on Tasks tab |
 | 12 | Postpone (+1h, +3h, +1 day, +1 week, or pick a date) | ⋮ menu → Postpone |
+| 14 | **Drop a task** by hand: it leaves the list and schedule but is kept as "dropped" for the Done tab and reports (Undo in the snackbar). *Delete for good* removes it completely | ⋮ menu, task editor ⋮, Schedule task sheet |
 
 **Demo:** Settings (⚙) → *Load demo data* fills the app with sample tasks, a
 routine and a week of history. Tomorrow has three fixed-time tasks: *Team meeting*
 and *Call with mentor* overlap each other, and *Lunch with sponsor* overlaps the
-lunch routine.
+lunch routine. The day after tomorrow has a *Family outing* (4–6:30 PM) that Solat Asar
+can happen during (a note, not a warning) and *Print pitch handouts*, allowed only between
+9 AM and noon. The prayers are marked *Can overlap with tasks*, and the Done tab has one dropped task.
 
 ## Priority score (logic/priority_score.dart)
 
@@ -77,6 +80,12 @@ warns while you edit and the button becomes *Save anyway* (saving is still allow
 shows the ⚠ on routine slots on the days they clash. The demo has *Tuition class* (Mon, Wed 18:00)
 overlapping *Gym* (Mon, Wed, Fri 17:30). The planner simply treats both as busy time.
 
+**Routines that can overlap tasks** (build 3.3): a routine with `allowTaskOverlap` ("Can overlap with
+tasks" in the routine editor, e.g. a prayer you can do during an outing) does not block planning time,
+and `findOverlaps` does not flag tasks that cover it. Instead `routinesDuring(start, end, routines)`
+lists those routines inside a task slot, and the Schedule shows a note ("Solat Asar (4:45 PM) can happen
+during this"). Routine-vs-routine clashes are still flagged. Off by default; on for the demo prayers.
+
 ## Run it
 
 ```powershell
@@ -99,15 +108,18 @@ lib/
     app_settings.dart        Day start/end, default alert, saved sort keys
   data/
     repository.dart          Storage interface + SharedPreferences (JSON) implementation
-  logic/                     Pure Dart, unit tested in test/logic_test.dart
+  logic/                     Pure Dart, unit tested in test/logic_test.dart and test/build33_test.dart
     priority_score.dart      The 0–100 score and its breakdown
     sorting.dart             Two-level sort
-    overlaps.dart            Clash detection: fixed-time tasks, and routine vs routine
+    overlaps.dart            Clash detection: fixed-time tasks, routine vs routine, routines that
+                             can happen during a task
     planner.dart             Builds the schedule: fixed tasks first, others around them and routines,
-                             split or whole, recurring previews, 14-60 day window
+                             split or whole, time windows, recurring previews, 14-60 day window
     suggestions.dart         "What to drop" when overloaded
     reports.dart             Day / week / month statistics, chart data, completed-task history
     recurrence_logic.dart    Creates the next copy of a recurring task
+    task_rules.dart          Checks on editor input (time window long enough)
+    app_info.dart            Build name and number shown in Settings
     demo_data.dart           Sample data
   services/
     notification_service.dart  Android notifications (flutter_local_notifications)
@@ -164,7 +176,16 @@ lib/
   Build 3 stopped at the last day with a task (at least 3 days). Tasks are packed into the
   earliest free time, so with a light workload everything sat in the first 2–3 days and the
   list (and the › button and date picker) ended there. That looked like the old 3-day cap.
-- **Version**: `pubspec.yaml` is `1.3.2+5` (build 3.2, version code 5) and Settings → About
+- **Time window** (build 3.3): `Task.earliestStart` limits a flexible task to "between earliest start
+  and deadline". The planner never places it (or its chunks) before that time; recurring copies move
+  the window with the deadline. The editor checks the window with `checkTimeWindow`
+  (`logic/task_rules.dart`) and won't save one shorter than the task. A fixed start time ignores it.
+- **Collapsible days** (build 3.3): tap a day header in the Schedule to fold it to one line
+  ("3 tasks · 2h 10m", from `Plan.taskCountOn` / `taskMinutesOn`), or use Collapse all / Expand all.
+  Folded days are remembered while the app is open.
+- **Save button** (build 3.3): in the task editor's top bar, and the editor and Settings lists use
+  `SafeArea`, so Android's navigation bar (edge-to-edge on Android 15+) never covers them.
+- **Version**: `pubspec.yaml` is `1.3.3+6` (build 3.3, version code 6) and Settings → About
   shows it (`lib/logic/app_info.dart`). Bump both for every build you hand out, so Android
   installs it as an update and testers can tell builds apart.
 - **Took longer**: marking a task done asks for the real duration. If it ran over, the
@@ -176,7 +197,10 @@ lib/
   score, then the one that puts the most tasks back on time, then the one with the latest
   deadline. Importance 4–5 is never suggested. If nothing is at risk, it suggests tasks
   postponed 3+ times or overdue for more than 2 days. "Keep" hides a suggestion for 24 hours.
-- **Removed tasks** are kept with status `dropped` so reports can count them.
+- **Dropped tasks** (build 3.3: also by hand, from the ⋮ menu) are kept with status `dropped` and a
+  `droppedAt` time, so reports count them and the Done tab lists them (`CompletedHistory.dropped`).
+  `AppState.restoreTask` undoes a drop; for a recurring task it also removes the next copy that the
+  drop created (found by series and creation time). Recurring copies now also keep "allow splitting".
 
 ## Android notes
 

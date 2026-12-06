@@ -105,6 +105,37 @@ Future<void> postponeFlow(BuildContext context, Task task) async {
   ));
 }
 
+/// Drop a task: it leaves the list and schedule but stays in the Done tab
+/// and reports as "dropped". Asks first; the snackbar offers Undo.
+/// Returns true if the task was dropped.
+Future<bool> dropTaskFlow(BuildContext context, Task task) async {
+  context = _stable(context);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.remove_circle_outline),
+      title: Text('Drop "${task.title}"?'),
+      content: Text(
+        "It leaves your list and schedule, but it's kept in the Done tab and reports as dropped."
+        '${task.recurrence.isRecurring ? ' The next repeat is still added.' : ''}',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Drop')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return false;
+  final state = context.read<AppState>();
+  await state.dropTask(task.id);
+  if (!context.mounted) return true;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text('Dropped: ${task.title}'),
+    action: SnackBarAction(label: 'Undo', onPressed: () => state.restoreTask(task.id)),
+  ));
+  return true;
+}
+
 Future<DateTime?> pickDateTime(BuildContext context, DateTime initial) async {
   final now = DateTime.now();
   final date = await showDatePicker(

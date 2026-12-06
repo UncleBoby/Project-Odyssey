@@ -22,8 +22,10 @@ Task? nextOccurrence(Task finished, DateTime now) {
     deadline: next,
     estimatedMinutes: finished.estimatedMinutes,
     importance: finished.importance,
-    // A fixed start time moves with the deadline.
+    // A fixed start time, or the start of a time window, moves with the deadline.
     startAt: finished.startAt?.add(next.difference(finished.deadline)),
+    earliestStart: finished.earliestStart?.add(next.difference(finished.deadline)),
+    allowSplit: finished.allowSplit,
     recurrence: r,
     reminderMinutesBefore: finished.reminderMinutesBefore,
     createdAt: now,

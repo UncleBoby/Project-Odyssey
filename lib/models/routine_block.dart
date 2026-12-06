@@ -11,12 +11,18 @@ class RoutineBlock {
   /// Days it happens on, using DateTime.weekday numbers (1 = Monday ... 7 = Sunday).
   final Set<int> weekdays;
 
+  /// Can this routine happen during a task? (e.g. a prayer during an outing.)
+  /// true = it doesn't block planning time and tasks that overlap it get no
+  /// warning. Overlaps with other routines are still flagged.
+  final bool allowTaskOverlap;
+
   const RoutineBlock({
     required this.id,
     required this.name,
     required this.startMinute,
     required this.durationMinutes,
     this.weekdays = const {1, 2, 3, 4, 5, 6, 7},
+    this.allowTaskOverlap = false,
   });
 
   int get endMinute => startMinute + durationMinutes;
@@ -33,6 +39,7 @@ class RoutineBlock {
     int? startMinute,
     int? durationMinutes,
     Set<int>? weekdays,
+    bool? allowTaskOverlap,
   }) =>
       RoutineBlock(
         id: id,
@@ -40,6 +47,7 @@ class RoutineBlock {
         startMinute: startMinute ?? this.startMinute,
         durationMinutes: durationMinutes ?? this.durationMinutes,
         weekdays: weekdays ?? this.weekdays,
+        allowTaskOverlap: allowTaskOverlap ?? this.allowTaskOverlap,
       );
 
   Map<String, dynamic> toJson() => {
@@ -48,6 +56,7 @@ class RoutineBlock {
         'startMinute': startMinute,
         'durationMinutes': durationMinutes,
         'weekdays': weekdays.toList()..sort(),
+        'allowTaskOverlap': allowTaskOverlap,
       };
 
   factory RoutineBlock.fromJson(Map<String, dynamic> j) => RoutineBlock(
@@ -58,5 +67,6 @@ class RoutineBlock {
         weekdays: ((j['weekdays'] as List?) ?? const [1, 2, 3, 4, 5, 6, 7])
             .map((e) => e as int)
             .toSet(),
+        allowTaskOverlap: (j['allowTaskOverlap'] as bool?) ?? false, // not saved before build 3.3
       );
 }

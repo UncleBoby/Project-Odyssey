@@ -90,6 +90,11 @@ class Plan {
   /// Total task minutes planned for [day].
   int taskMinutesOn(DateTime day) =>
       slotsOn(day).where((s) => !s.isRoutine).fold(0, (sum, s) => sum + s.minutes);
+
+  /// Number of different tasks with time planned on [day] (a task split into
+  /// chunks counts once).
+  int taskCountOn(DateTime day) =>
+      slotsOn(day).where((s) => !s.isRoutine).map((s) => s.task!.id).toSet().length;
 }
 
 /// Places pending tasks into the free time between routine blocks.
@@ -100,7 +105,11 @@ class Plan {
 /// * Tasks with a fixed start time stay at that time (they may overlap;
 ///   see logic/overlaps.dart). Flexible tasks are planned around them.
 /// * Only between the day start/end in [AppSettings].
-/// * Routine blocks are never used for tasks.
+/// * Routine blocks are never used for tasks, except routines marked
+///   [RoutineBlock.allowTaskOverlap] (e.g. a prayer that can be done during
+///   an outing): those don't block any time.
+/// * A task with an earliest start ([Task.earliestStart]) is only placed
+///   between that time and its deadline window (never before it).
 /// * Earliest deadline first (overdue first); ties go to the higher priority score.
 ///   Earliest-deadline-first is the textbook way to keep the most tasks on time.
 /// * A task with [Task.allowSplit] may be split across gaps (e.g. 30 min before
@@ -143,8 +152,11 @@ class Planner {
       for (var k = 1; k <= _maxPreviewsPerTask; k++) {
         final next = t.recurrence.next(prev.deadline);
         if (!next.isAfter(prev.deadline) || !next.isBefore(horizonEnd)) break;
-        availableFrom['${t.id}@$k'] = prev.deadline;
         final shift = next.difference(prev.deadline);
+        final windowStart = prev.earliestStart?.add(shift);
+        // Not before the previous copy is due, nor before its own window.
+        availableFrom['${t.id}@$k'] =
+            windowStart != null && windowStart.isAfter(prev.deadline) ? windowStart : prev.deadline;
         prev = Task(
           id: '${t.id}@$k',
           title: t.title,
@@ -152,6 +164,7 @@ class Planner {
           estimatedMinutes: t.estimatedMinutes,
           importance: t.importance,
           startAt: prev.startAt?.add(shift),
+          earliestStart: windowStart,
           allowSplit: t.allowSplit,
           recurrence: t.recurrence,
           createdAt: t.createdAt,
@@ -160,6 +173,10 @@ class Planner {
         );
         previews.add(prev);
       }
+    }
+    // Tasks limited to a window ("between 2 PM and 6 PM").
+    for (final t in pending.where((t) => t.hasWindow)) {
+      availableFrom[t.id] = t.earliestStart!;
     }
     final previewIds = {for (final p in previews) p.id};
     final all = [...pending, ...previews];
@@ -202,7 +219,9 @@ class Planner {
       }
 
       final busy = <_Interval>[
-        for (final r in routinesToday) _Interval(r.startOn(day), r.endOn(day)),
+        // Routines that can happen during a task don't block time.
+        for (final r in routinesToday.where((r) => !r.allowTaskOverlap))
+          _Interval(r.startOn(day), r.endOn(day)),
         for (final t in fixed)
           if (t.startAt!.isBefore(windowEnd) && t.fixedEnd!.isAfter(windowStart))
             _Interval(t.startAt!, t.fixedEnd!),
@@ -248,7 +267,8 @@ class Planner {
     for (final t in flexible) {
       final isPreview = previewIds.contains(t.id);
       // A future copy of a recurring task is not planned before the previous
-      // copy is due (it doesn't exist until then).
+      // copy is due (it doesn't exist until then). A task with a window is
+      // not planned before its earliest start.
       final earliest = availableFrom[t.id];
       DateTime fromIn(_Interval iv) =>
           earliest != null && earliest.isAfter(iv.start) ? earliest : iv.start;

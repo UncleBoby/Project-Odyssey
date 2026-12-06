@@ -50,24 +50,44 @@ Map<String, List<Overlap>> findOverlaps(List<Task> tasks, List<RoutineBlock> rou
       add(Overlap(task: b, otherTask: a, start: b.startAt!, end: end));
     }
 
-    // Task vs routine, on every day the task touches.
-    var day = DateTime(a.startAt!.year, a.startAt!.month, a.startAt!.day);
-    while (day.isBefore(aEnd)) {
-      for (final r in routines.where((r) => r.occursOn(day))) {
-        final rs = r.startOn(day), re = r.endOn(day);
-        if (rs.isBefore(aEnd) && re.isAfter(a.startAt!)) {
-          add(Overlap(
-            task: a,
-            routine: r,
-            start: rs.isAfter(a.startAt!) ? rs : a.startAt!,
-            end: re.isBefore(aEnd) ? re : aEnd,
-          ));
-        }
-      }
-      day = DateTime(day.year, day.month, day.day + 1);
+    // Task vs routine. Routines that can happen during a task (e.g. a prayer
+    // during an outing) are not a clash; see [routinesDuring].
+    for (final s in _routinesIn(a.startAt!, aEnd, routines.where((r) => !r.allowTaskOverlap))) {
+      add(Overlap(task: a, routine: s.routine, start: s.start, end: s.end));
     }
   }
   return result;
+}
+
+/// A routine that falls inside a task's time: [start]..[end] is the shared part.
+class SharedRoutine {
+  final RoutineBlock routine;
+  final DateTime start;
+  final DateTime end;
+  const SharedRoutine(this.routine, this.start, this.end);
+}
+
+/// Routines marked "can overlap with tasks" that fall inside [start]..[end]
+/// (e.g. Solat Asar during a 4–6 PM outing). Shown as a note, not a warning.
+List<SharedRoutine> routinesDuring(DateTime start, DateTime end, List<RoutineBlock> routines) =>
+    _routinesIn(start, end, routines.where((r) => r.allowTaskOverlap));
+
+/// Every routine occurrence that overlaps [start]..[end], on every day it touches.
+List<SharedRoutine> _routinesIn(DateTime start, DateTime end, Iterable<RoutineBlock> routines) {
+  final out = <SharedRoutine>[];
+  // Start a day early: a routine that runs past midnight can reach into today.
+  var day = DateTime(start.year, start.month, start.day - 1);
+  while (day.isBefore(end)) {
+    for (final r in routines.where((r) => r.occursOn(day))) {
+      final rs = r.startOn(day), re = r.endOn(day);
+      if (rs.isBefore(end) && re.isAfter(start)) {
+        out.add(SharedRoutine(r, rs.isAfter(start) ? rs : start, re.isBefore(end) ? re : end));
+      }
+    }
+    day = DateTime(day.year, day.month, day.day + 1);
+  }
+  out.sort((a, b) => a.start.compareTo(b.start));
+  return out;
 }
 
 /// One clash between two routine blocks: [routine] overlaps [other] from

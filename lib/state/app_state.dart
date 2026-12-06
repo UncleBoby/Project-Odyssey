@@ -245,14 +245,32 @@ class AppState extends ChangeNotifier {
   }
 
   /// Remove from the list but keep it for reports. For a recurring task only
-  /// this occurrence is removed; the next one is created.
-  Future<void> dropTask(String id) async {
+  /// this occurrence is removed; the next one is created and returned.
+  Future<Task?> dropTask(String id) async {
     final t = taskById(id);
-    if (t == null) return;
-    final dropped = t.copyWith(status: TaskStatus.dropped, droppedAt: now);
+    if (t == null) return null;
+    final n = now;
+    final dropped = t.copyWith(status: TaskStatus.dropped, droppedAt: n);
     _replace(dropped);
-    final next = nextOccurrence(dropped, now);
+    // The next copy is created at the same instant as the drop, so
+    // [restoreTask] can find it again.
+    final next = nextOccurrence(dropped, n);
     if (next != null) _tasks.add(next);
+    await _changed();
+    return next;
+  }
+
+  /// Undo a drop: the task is pending again. For a recurring task, the copy
+  /// that [dropTask] created is removed again (if it is still pending).
+  Future<void> restoreTask(String id) async {
+    final t = taskById(id);
+    if (t == null || t.status != TaskStatus.dropped) return;
+    final series = t.seriesId ?? t.id;
+    if (t.recurrence.isRecurring && t.droppedAt != null) {
+      _tasks.removeWhere((x) =>
+          x.isPending && x.id != t.id && x.seriesId == series && x.createdAt == t.droppedAt);
+    }
+    _replace(t.copyWith(status: TaskStatus.pending, droppedAt: null));
     await _changed();
   }
 

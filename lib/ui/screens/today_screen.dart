@@ -22,6 +22,9 @@ class _TodayScreenState extends State<TodayScreen> {
   /// First day shown, as days after today (day navigation).
   int _from = 0;
 
+  /// Days the user folded away (kept while the app is open).
+  final _collapsed = <DateTime>{};
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -60,6 +63,25 @@ class _TodayScreenState extends State<TodayScreen> {
             }
           },
         ));
+    final shownDays = [for (var d = from; d <= lastIndex; d++) dayAt(d)];
+    final allCollapsed = shownDays.every(_collapsed.contains);
+    rows.add(() => Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton.icon(
+              icon: Icon(allCollapsed ? Icons.unfold_more : Icons.unfold_less),
+              label: Text(allCollapsed ? 'Expand all days' : 'Collapse all days'),
+              onPressed: () => setState(() {
+                if (allCollapsed) {
+                  _collapsed.clear();
+                } else {
+                  _collapsed.addAll(shownDays);
+                }
+              }),
+            ),
+          ),
+        ));
     if (plan.overdue.isNotEmpty && from == 0) {
       rows.add(() => Card(
             margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -76,13 +98,27 @@ class _TodayScreenState extends State<TodayScreen> {
       final slots = plan.slotsOn(day).where((s) => d > 0 || s.end.isAfter(now)).toList();
       final hasTasks = slots.any((s) => !s.isRoutine);
       final taskMinutes = plan.taskMinutesOn(day);
-      rows.add(() => Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-            child: Row(children: [
-              Expanded(child: Text(formatDayHeader(day, now), style: theme.textTheme.titleMedium)),
-              Text('${formatMinutes(taskMinutes)} of tasks', style: theme.textTheme.bodySmall),
-            ]),
+      final taskCount = plan.taskCountOn(day);
+      final collapsed = _collapsed.contains(day);
+      rows.add(() => InkWell(
+            onTap: () => setState(() => collapsed ? _collapsed.remove(day) : _collapsed.add(day)),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 14, 16, 4),
+              child: Row(children: [
+                Icon(collapsed ? Icons.chevron_right : Icons.expand_more,
+                    semanticLabel: collapsed ? 'Expand day' : 'Collapse day'),
+                const SizedBox(width: 4),
+                Expanded(child: Text(formatDayHeader(day, now), style: theme.textTheme.titleMedium)),
+                Text(
+                  taskCount == 0
+                      ? 'No tasks'
+                      : '$taskCount task${taskCount == 1 ? '' : 's'} · ${formatMinutes(taskMinutes)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ]),
+            ),
           ));
+      if (collapsed) continue;
       if (!hasTasks) {
         // Keep long plans short: days without tasks don't list the routine.
         rows.add(() => Padding(
@@ -104,6 +140,7 @@ class _TodayScreenState extends State<TodayScreen> {
                   : (routineOverlaps[s.routine!.id] ?? const <RoutineOverlap>[])
                       .where((o) => o.occursOn(day))
                       .toList(),
+              sharedRoutines: s.task == null ? const [] : routinesDuring(s.start, s.end, state.routines),
             ));
       }
     }
@@ -117,11 +154,14 @@ class _TodayScreenState extends State<TodayScreen> {
         rows.add(() => ListTile(
               leading: const Icon(Icons.block, color: AppTheme.atRiskColor),
               title: Text(t.title),
-              subtitle: Text(t.allowSplit
-                  ? '${formatMinutes(t.plannedMinutes)} · not enough free time before '
-                      '${formatDayHeader(plan.horizonEnd, now)}'
-                  : 'Needs one free block of ${formatMinutes(t.plannedMinutes)} · '
-                      'allow splitting or shorten it'),
+              subtitle: Text(!t.allowSplit
+                  ? 'Needs one free block of ${formatMinutes(t.plannedMinutes)} · '
+                      'allow splitting or shorten it'
+                  : t.hasWindow
+                      ? '${formatMinutes(t.plannedMinutes)} · not enough free time after '
+                          '${formatDeadline(t.earliestStart!, now)}'
+                      : '${formatMinutes(t.plannedMinutes)} · not enough free time before '
+                          '${formatDayHeader(plan.horizonEnd, now)}'),
             ));
       }
     }
@@ -183,6 +223,9 @@ class _SlotTile extends StatelessWidget {
   final int? score;
   final List<Overlap> overlaps;
   final List<RoutineOverlap> routineOverlaps;
+
+  /// Routines marked "can overlap with tasks" that fall inside this task slot.
+  final List<SharedRoutine> sharedRoutines;
   const _SlotTile({
     required this.slot,
     required this.plan,
@@ -190,6 +233,7 @@ class _SlotTile extends StatelessWidget {
     this.score,
     this.overlaps = const [],
     this.routineOverlaps = const [],
+    this.sharedRoutines = const [],
   });
 
   @override
@@ -233,6 +277,9 @@ class _SlotTile extends StatelessWidget {
                 [
                   '${formatTime(slot.start)} – ${formatTime(slot.end)}',
                   if (slot.isRoutine) 'routine',
+                  if (slot.routine?.allowTaskOverlap ?? false) 'can overlap tasks',
+                  if (task != null && task.hasWindow && !slot.preview)
+                    'from ${formatDeadline(task.earliestStart!, now)}',
                   if (slot.preview) 'repeats · upcoming copy',
                   if (task != null && task.hasFixedStart) 'fixed',
                   if (score != null && !slot.preview) 'score $score',
@@ -243,6 +290,18 @@ class _SlotTile extends StatelessWidget {
               if (overlaps.isNotEmpty) OverlapWarning(overlaps: overlaps),
               if (routineOverlaps.isNotEmpty)
                 RoutineOverlapWarning(overlaps: routineOverlaps, day: slot.start),
+              for (final r in sharedRoutines.take(2))
+                Row(children: [
+                  Icon(Icons.self_improvement, size: 14, color: theme.colorScheme.primary),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      '${r.routine.name} (${formatTime(r.start)}) can happen during this',
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ]),
             ]),
           ),
           if (isNow) Chip(label: const Text('Now'), visualDensity: VisualDensity.compact),
@@ -280,6 +339,15 @@ class _SlotTile extends StatelessWidget {
             onTap: () {
               Navigator.pop(ctx);
               postponeFlow(context, task);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.remove_circle_outline),
+            title: const Text('Drop task'),
+            subtitle: const Text('Kept in the Done tab and reports'),
+            onTap: () {
+              Navigator.pop(ctx);
+              dropTaskFlow(context, task);
             },
           ),
         ]),

@@ -7,7 +7,8 @@ import '../../state/app_state.dart';
 import '../format.dart';
 import '../theme.dart';
 
-/// All finished tasks in a day, week or month, grouped by day.
+/// All finished tasks in a day, week or month, grouped by day, then the
+/// tasks dropped in that period.
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
 
@@ -57,7 +58,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: h.count == 0
-              ? const Text('No tasks finished in this period.')
+              ? Text('No tasks finished in this period.'
+                  '${h.dropped.isEmpty ? '' : ' ${h.dropped.length} dropped (listed below).'}')
               : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${h.count} task${h.count == 1 ? '' : 's'} done'
                       '${h.lateCount > 0 ? ' · ${h.lateCount} late' : ' · all on time'}',
@@ -65,6 +67,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   const SizedBox(height: 4),
                   Text('Estimated ${formatMinutes(h.estimatedMinutes)} · '
                       'actually took ${formatMinutes(h.actualMinutes)}'),
+                  if (h.dropped.isNotEmpty) Text('${h.dropped.length} dropped (listed below)'),
                 ]),
         ),
       ),
@@ -80,6 +83,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ));
       for (final t in d.tasks) {
         children.add(_DoneTile(task: t));
+      }
+    }
+
+    if (h.dropped.isNotEmpty) {
+      children.add(Padding(
+        padding: const EdgeInsets.fromLTRB(4, 24, 4, 4),
+        child: Row(children: [
+          Expanded(child: Text('Dropped', style: theme.textTheme.titleSmall)),
+          Text('${h.dropped.length} task${h.dropped.length == 1 ? '' : 's'}', style: theme.textTheme.bodySmall),
+        ]),
+      ));
+      for (final t in h.dropped) {
+        children.add(ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+          leading: Icon(Icons.remove_circle_outline, color: theme.colorScheme.onSurfaceVariant),
+          title: Text(t.title, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+          subtitle: Text('Dropped ${formatDeadline(t.droppedAt!, now)} · was due ${formatDeadline(t.deadline, now)}'),
+          trailing: IconButton(
+            tooltip: 'Restore',
+            icon: const Icon(Icons.undo),
+            onPressed: () => context.read<AppState>().restoreTask(t.id),
+          ),
+        ));
       }
     }
 
