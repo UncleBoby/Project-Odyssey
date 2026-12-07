@@ -9,6 +9,15 @@ import '../format.dart';
 /// Dialogs and sheets for acting on a task. Every screen uses these, so the
 /// behaviour stays the same wherever a task appears.
 
+/// Shared shape for every toast: floats above the bottom dock and dismisses
+/// itself after 5 seconds, even when it has an Undo action.
+SnackBar _toast({required Widget content, SnackBarAction? action}) => SnackBar(
+      content: content,
+      action: action,
+      duration: const Duration(seconds: 5),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 92),
+    );
+
 /// Ask how long it took, mark done, then explain any knock-on effects.
 Future<void> completeTaskFlow(BuildContext context, Task task) async {
   context = _stable(context);
@@ -27,7 +36,7 @@ Future<void> completeTaskFlow(BuildContext context, Task task) async {
       'Took ${formatMinutes(result.overrunMinutes)} longer — schedule updated',
     if (result.next != null) 'Next: ${formatDeadline(result.next!.deadline, state.now)}',
   ];
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+  ScaffoldMessenger.of(context).showSnackBar(_toast(
     content: Text(msgs.join(' · ')),
     action: SnackBarAction(label: 'Undo', onPressed: () => state.reopenTask(task.id)),
   ));
@@ -54,9 +63,9 @@ Future<void> addTimeFlow(BuildContext context, Task task) async {
   if (minutes == null || !context.mounted) return;
   final newlyAtRisk = await context.read<AppState>().addExtraTime(task.id, minutes);
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text('Added ${formatMinutes(minutes)} to "${task.title}". Later tasks shifted.')),
-  );
+  ScaffoldMessenger.of(context).showSnackBar(_toast(
+    content: Text('Added ${formatMinutes(minutes)} to "${task.title}". Later tasks shifted.'),
+  ));
   if (newlyAtRisk.isNotEmpty) await showOverloadFlow(context, newlyAtRisk);
 }
 
@@ -100,9 +109,9 @@ Future<void> postponeFlow(BuildContext context, Task task) async {
   if (newDeadline == null || !context.mounted) return;
   await state.postpone(task.id, newDeadline);
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text('Postponed to ${formatDeadline(newDeadline, state.now)}'),
-  ));
+  ScaffoldMessenger.of(context).showSnackBar(
+    _toast(content: Text('Postponed to ${formatDeadline(newDeadline, state.now)}')),
+  );
 }
 
 /// Drop a task: it leaves the list and schedule but stays in the Done tab
@@ -129,7 +138,7 @@ Future<bool> dropTaskFlow(BuildContext context, Task task) async {
   final state = context.read<AppState>();
   await state.dropTask(task.id);
   if (!context.mounted) return true;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+  ScaffoldMessenger.of(context).showSnackBar(_toast(
     content: Text('Dropped: ${task.title}'),
     action: SnackBarAction(label: 'Undo', onPressed: () => state.restoreTask(task.id)),
   ));
@@ -179,7 +188,7 @@ Future<void> showSuggestionsFlow(BuildContext context) async {
   final suggestions = state.dropSuggestions;
   if (suggestions.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Nothing to drop — your schedule fits.')),
+      _toast(content: const Text('Nothing to drop — your schedule fits.')),
     );
     return;
   }

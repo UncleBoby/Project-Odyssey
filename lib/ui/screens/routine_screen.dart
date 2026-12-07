@@ -1,3 +1,4 @@
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -33,49 +34,35 @@ class RoutineScreen extends StatelessWidget {
               ),
             )
           : ListView.builder(
-              padding: const EdgeInsets.only(top: 8, bottom: 88),
+              // Keep the last cards scrolling clear of the frosted glass dock.
+              padding: const EdgeInsets.only(top: 8, bottom: 130),
               itemCount: routines.length + (clashing > 0 ? 1 : 0),
               itemBuilder: (context, i) {
                 if (clashing > 0 && i == 0) {
-                  return Card(
+                  return _PastelAlertCard(
                     margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    color: AppTheme.overlapColor.withValues(alpha: 0.12),
-                    child: ListTile(
-                      leading: const Icon(Icons.warning_amber_rounded, color: AppTheme.overlapColor),
-                      title: Text('$clashing routine${clashing == 1 ? '' : 's'} overlap'),
-                      subtitle: const Text('Change a start time, length or day to fix it'),
-                    ),
+                    fill: AppTheme.warningFill,
+                    textColor: AppTheme.warningText,
+                    borderColor: AppTheme.warningBorder,
+                    icon: Icons.warning_amber_rounded,
+                    title: '$clashing routine${clashing == 1 ? '' : 's'} overlap',
+                    subtitle: 'Change a start time, length or day to fix it',
                   );
                 }
                 final r = routines[i - (clashing > 0 ? 1 : 0)];
                 final clashes = overlaps[r.id] ?? const <RoutineOverlap>[];
-                return ListTile(
-                  leading: Text(formatMinuteOfDay(r.startMinute)),
-                  title: Row(children: [
-                    if (clashes.isNotEmpty) ...[
-                      const Icon(Icons.warning_amber_rounded, size: 18, color: AppTheme.overlapColor),
-                      const SizedBox(width: 4),
-                    ],
-                    Expanded(child: Text(r.name)),
-                  ]),
-                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${formatMinutes(r.durationMinutes)} · ${formatWeekdays(r.weekdays)}'
-                        '${r.allowTaskOverlap ? ' · can overlap tasks' : ''}'),
-                    if (clashes.isNotEmpty) RoutineOverlapWarning(overlaps: clashes),
-                  ]),
+                return _RoutineCard(
+                  routine: r,
+                  clashes: clashes,
                   onTap: () => _edit(context, r),
-                  trailing: IconButton(
-                    tooltip: 'Delete',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => state.deleteRoutine(r.id),
-                  ),
+                  onDelete: () => state.deleteRoutine(r.id),
                 );
               },
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _edit(context, null),
-        icon: const Icon(Icons.add),
-        label: const Text('Routine'),
+      floatingActionButton: Padding(
+        // Float the blue pill above the dock, clear of the scrolling cards.
+        padding: const EdgeInsets.only(bottom: 68),
+        child: _BlueFabPill(onPressed: () => _edit(context, null)),
       ),
     );
   }
@@ -87,6 +74,158 @@ class RoutineScreen extends StatelessWidget {
       builder: (_) => _RoutineDialog(routine: r, others: others),
     );
     if (result != null && context.mounted) await context.read<AppState>().saveRoutine(result);
+  }
+}
+
+/// One daily routine: a clean white LiquidGlassCard with the start time pill on
+/// the left, bold title, duration + weekday metadata in muted slate, a crisp
+/// clash chip and a subtle delete icon.
+class _RoutineCard extends StatelessWidget {
+  final RoutineBlock routine;
+  final List<RoutineOverlap> clashes;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  const _RoutineCard({
+    required this.routine,
+    required this.clashes,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final meta = [
+      formatMinutes(routine.durationMinutes),
+      formatWeekdays(routine.weekdays),
+      if (routine.allowTaskOverlap) 'can overlap tasks',
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: LiquidGlassCard(
+        onTap: onTap,
+        padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: _TimePill(text: formatMinuteOfDay(routine.startMinute)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                if (clashes.isNotEmpty) ...[
+                  const Icon(Icons.warning_amber_rounded, size: 16, color: AppTheme.overlapColor),
+                  const SizedBox(width: 5),
+                ],
+                Expanded(
+                  child: Text(routine.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+                ),
+              ]),
+              const SizedBox(height: 4),
+              Text(meta,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: AppTheme.muted, letterSpacing: -0.05)),
+              if (clashes.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                RoutineOverlapWarning(overlaps: clashes),
+              ],
+            ]),
+          ),
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline, size: 20),
+            color: theme.colorScheme.onSurfaceVariant,
+            visualDensity: VisualDensity.compact,
+            onPressed: onDelete,
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Crisp start-time capsule: soft neutral fill, bold tabular figures.
+class _TimePill extends StatelessWidget {
+  final String text;
+  const _TimePill({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: dark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFF3F4F6),
+        borderRadius: BorderRadius.circular(100),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
+          color: dark ? Colors.white.withValues(alpha: 0.85) : const Color(0xFF374151),
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}
+
+/// Crisp Apple Blue "+ Routine" pill floating above the dock.
+class _BlueFabPill extends StatelessWidget {
+  final VoidCallback onPressed;
+
+  const _BlueFabPill({required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final pill = BorderRadius.circular(100);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: pill,
+        onTap: onPressed,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          decoration: BoxDecoration(
+            color: AppTheme.accent,
+            borderRadius: pill,
+            boxShadow: [
+              BoxShadow(
+                color: AppTheme.accent.withValues(alpha: 0.30),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.add, size: 20, color: Colors.white),
+              const SizedBox(width: 8),
+              Text(
+                'Routine',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -205,5 +344,80 @@ class _RoutineDialogState extends State<_RoutineDialog> {
   void initState() {
     super.initState();
     _name.addListener(() => setState(() {}));
+  }
+}
+
+class _PastelAlertCard extends StatelessWidget {
+  final EdgeInsetsGeometry margin;
+  final Color fill;
+  final Color textColor;
+  final Color borderColor;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const _PastelAlertCard({
+    required this.margin,
+    required this.fill,
+    required this.textColor,
+    required this.borderColor,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: margin,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(width: 1, color: borderColor),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 14, top: 12, bottom: 12, right: 10),
+            child: Row(children: [
+              Icon(icon, size: 22, color: textColor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            color: textColor,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                          ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: textColor.withValues(alpha: 0.80),
+                            letterSpacing: -0.05,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 }

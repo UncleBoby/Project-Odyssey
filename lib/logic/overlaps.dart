@@ -28,6 +28,9 @@ class Overlap {
 /// by the planner into free time, so they never clash. A task occupies
 /// startAt .. startAt + duration.
 ///
+/// Routine occurrences skipped for a date ([RoutineBlock.skippedDates]) do
+/// not count as a clash on that date.
+///
 /// Returns overlaps by task id. A clash between two tasks is listed under
 /// both of them.
 Map<String, List<Overlap>> findOverlaps(List<Task> tasks, List<RoutineBlock> routines) {
@@ -72,13 +75,14 @@ class SharedRoutine {
 List<SharedRoutine> routinesDuring(DateTime start, DateTime end, List<RoutineBlock> routines) =>
     _routinesIn(start, end, routines.where((r) => r.allowTaskOverlap));
 
-/// Every routine occurrence that overlaps [start]..[end], on every day it touches.
+/// Every routine occurrence that overlaps [start]..[end], on every day it
+/// touches. Occurrences skipped for a date don't appear on that date.
 List<SharedRoutine> _routinesIn(DateTime start, DateTime end, Iterable<RoutineBlock> routines) {
   final out = <SharedRoutine>[];
   // Start a day early: a routine that runs past midnight can reach into today.
   var day = DateTime(start.year, start.month, start.day - 1);
   while (day.isBefore(end)) {
-    for (final r in routines.where((r) => r.occursOn(day))) {
+    for (final r in routines.where((r) => r.occursOn(day) && !r.isSkippedOn(day))) {
       final rs = r.startOn(day), re = r.endOn(day);
       if (rs.isBefore(end) && re.isAfter(start)) {
         out.add(SharedRoutine(r, rs.isAfter(start) ? rs : start, re.isBefore(end) ? re : end));
@@ -111,7 +115,11 @@ class RoutineOverlap {
 
   int get minutes => endMinute - startMinute;
 
-  bool occursOn(DateTime day) => weekdays.contains(day.weekday);
+  /// True only on a weekday the clash happens AND neither routine is
+  /// skipped for that date — skipping one routine for a day also silences
+  /// the clash for that day.
+  bool occursOn(DateTime day) =>
+      weekdays.contains(day.weekday) && !routine.isSkippedOn(day) && !other.isSkippedOn(day);
 }
 
 /// Finds routine blocks that overlap each other on a day they both happen.

@@ -16,6 +16,10 @@ class RoutineBlock {
   /// warning. Overlaps with other routines are still flagged.
   final bool allowTaskOverlap;
 
+  /// Dates this routine was skipped for, as 'YYYY-MM-DD' strings. A skipped
+  /// date hides that one occurrence only; the weekly schedule is untouched.
+  final List<String> skippedDates;
+
   const RoutineBlock({
     required this.id,
     required this.name,
@@ -23,11 +27,20 @@ class RoutineBlock {
     required this.durationMinutes,
     this.weekdays = const {1, 2, 3, 4, 5, 6, 7},
     this.allowTaskOverlap = false,
+    this.skippedDates = const [],
   });
 
   int get endMinute => startMinute + durationMinutes;
 
   bool occursOn(DateTime day) => weekdays.contains(day.weekday);
+
+  /// 'YYYY-MM-DD' key for a day, used by [skippedDates].
+  static String dateKey(DateTime day) =>
+      '${day.year.toString().padLeft(4, '0')}-'
+      '${day.month.toString().padLeft(2, '0')}-'
+      '${day.day.toString().padLeft(2, '0')}';
+
+  bool isSkippedOn(DateTime day) => skippedDates.contains(dateKey(day));
 
   DateTime startOn(DateTime day) =>
       DateTime(day.year, day.month, day.day).add(Duration(minutes: startMinute));
@@ -40,6 +53,7 @@ class RoutineBlock {
     int? durationMinutes,
     Set<int>? weekdays,
     bool? allowTaskOverlap,
+    List<String>? skippedDates,
   }) =>
       RoutineBlock(
         id: id,
@@ -48,6 +62,7 @@ class RoutineBlock {
         durationMinutes: durationMinutes ?? this.durationMinutes,
         weekdays: weekdays ?? this.weekdays,
         allowTaskOverlap: allowTaskOverlap ?? this.allowTaskOverlap,
+        skippedDates: skippedDates ?? this.skippedDates,
       );
 
   Map<String, dynamic> toJson() => {
@@ -57,6 +72,7 @@ class RoutineBlock {
         'durationMinutes': durationMinutes,
         'weekdays': weekdays.toList()..sort(),
         'allowTaskOverlap': allowTaskOverlap,
+        'skippedDates': skippedDates,
       };
 
   factory RoutineBlock.fromJson(Map<String, dynamic> j) => RoutineBlock(
@@ -68,5 +84,8 @@ class RoutineBlock {
             .map((e) => e as int)
             .toSet(),
         allowTaskOverlap: (j['allowTaskOverlap'] as bool?) ?? false, // not saved before build 3.3
+        skippedDates: ((j['skippedDates'] as List?) ?? const [])
+            .map((e) => e as String)
+            .toList(), // not saved before build 3.4
       );
 }

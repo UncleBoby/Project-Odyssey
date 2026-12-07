@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -27,33 +28,33 @@ class TasksScreen extends StatelessWidget {
 
     return Scaffold(
       body: CustomScrollView(slivers: [
-        const SliverToBoxAdapter(child: _SortBar()),
+        const SliverToBoxAdapter(child: _SortPill()),
         if (overlapCount > 0)
           SliverToBoxAdapter(
-            child: Card(
-              margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              color: AppTheme.overlapColor.withValues(alpha: 0.12),
-              child: ListTile(
-                leading: const Icon(Icons.warning_amber_rounded, color: AppTheme.overlapColor),
-                title: Text('$overlapCount task${overlapCount == 1 ? '' : 's'} overlap in time'),
-                subtitle: const Text('Change a start time or duration to fix it'),
-              ),
+            child: _PastelAlertCard(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              fill: AppTheme.warningFill,
+              textColor: AppTheme.warningText,
+              borderColor: AppTheme.warningBorder,
+              icon: Icons.warning_amber_rounded,
+              title: '$overlapCount task${overlapCount == 1 ? '' : 's'} overlap in time',
+              subtitle: 'Change a start time or duration to fix it',
             ),
           ),
         if (suggestions.isNotEmpty)
           SliverToBoxAdapter(
-            child: Card(
-              margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: ListTile(
-                leading: const Icon(Icons.lightbulb_outline),
-                title: Text(plan.atRisk.isNotEmpty
-                    ? '${plan.atRisk.length} task${plan.atRisk.length == 1 ? '' : 's'} won\'t fit before the deadline'
-                    : 'Some tasks look stuck'),
-                subtitle: const Text('Tap to see what you could drop'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => showSuggestionsFlow(context),
-              ),
+            child: _PastelAlertCard(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              fill: AppTheme.dangerFill,
+              textColor: AppTheme.dangerText,
+              borderColor: AppTheme.dangerBorder,
+              icon: Icons.lightbulb_outline,
+              title: plan.atRisk.isNotEmpty
+                  ? '${plan.atRisk.length} task${plan.atRisk.length == 1 ? '' : 's'} won\'t fit before the deadline'
+                  : 'Some tasks look stuck',
+              subtitle: 'Tap to see what you could drop',
+              trailing: Icons.chevron_right,
+              onTap: () => showSuggestionsFlow(context),
             ),
           ),
         if (tasks.isEmpty)
@@ -68,7 +69,7 @@ class TasksScreen extends StatelessWidget {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.only(top: 8, bottom: 88),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 130),
             sliver: SliverList.builder(
               itemCount: tasks.length,
               itemBuilder: (context, i) {
@@ -85,25 +86,83 @@ class TasksScreen extends StatelessWidget {
             ),
           ),
       ]),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => openTaskEditor(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Task'),
+      floatingActionButton: Padding(
+        // Float the blue pill above the dock, clear of the scrolling cards.
+        padding: const EdgeInsets.only(bottom: 68),
+        child: _BlueFabPill(onPressed: () => openTaskEditor(context)),
       ),
     );
   }
 }
 
-/// "Sort by [Time] then [Priority score]" + info button for the score.
-class _SortBar extends StatelessWidget {
-  const _SortBar();
+/// Crisp Apple Blue "+ Task" pill floating above the dock.
+class _BlueFabPill extends StatelessWidget {
+  final VoidCallback onPressed;
+
+  const _BlueFabPill({required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final pill = BorderRadius.circular(100);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: pill,
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onPressed();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          decoration: BoxDecoration(
+            color: AppTheme.accent,
+            borderRadius: pill,
+            boxShadow: [
+              BoxShadow(
+                color: AppTheme.accent.withValues(alpha: 0.30),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.add, size: 20, color: Colors.white),
+              const SizedBox(width: 8),
+              Text(
+                'Task',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Sort by [Time] then [Priority score]" — a clean white pill with a 1px
+/// hairline border and a soft diffused shadow.
+class _SortPill extends StatelessWidget {
+  const _SortPill();
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final primary = state.sortPrimary;
     final secondary = state.sortSecondary;
-    final small = Theme.of(context).textTheme.bodySmall;
+    final theme = Theme.of(context);
+    final small = theme.textTheme.bodySmall;
+    final dark = theme.brightness == Brightness.dark;
+    final borderColor = dark ? Colors.white.withValues(alpha: 0.08) : AppTheme.hairline;
+    final shadowColor = dark ? Colors.black.withValues(alpha: 0.30) : Colors.black.withValues(alpha: 0.04);
 
     DropdownButton<TaskSort> picker(TaskSort value, ValueChanged<TaskSort> onChanged,
             {TaskSort? exclude}) =>
@@ -111,36 +170,70 @@ class _SortBar extends StatelessWidget {
           value: value,
           isDense: true,
           underline: const SizedBox(),
+          borderRadius: BorderRadius.circular(16),
+          dropdownColor: dark ? const Color(0xFF181B20) : Colors.white,
+          style: small?.copyWith(
+              color: theme.colorScheme.onSurface, fontWeight: FontWeight.w700, letterSpacing: -0.2),
           items: [
             for (final s in TaskSort.values)
-              if (s != exclude) DropdownMenuItem(value: s, child: Text(s.label)),
+              if (s != exclude)
+                DropdownMenuItem(
+                  value: s,
+                  // Subtle Apple Blue tint + bold blue text on the active option.
+                 
+                  child: Text(
+                    s.label,
+                    style: s == value
+                        ? small?.copyWith(color: const Color(0xFF007AFF), fontWeight: FontWeight.w700)
+                        : small,
+                  ),
+                ),
           ],
           onChanged: (v) => v == null ? null : onChanged(v),
         );
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
-      child: Row(children: [
-        const Icon(Icons.sort, size: 20),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
-            Text('Sort by', style: small),
-            picker(primary, (p) {
-              // Keep the two keys different.
-              final s = p == secondary ? primary : secondary;
-              state.setSort(p, s);
-            }),
-            Text('then', style: small),
-            picker(secondary, (s) => state.setSort(primary, s), exclude: primary),
-          ]),
+    return SafeArea(
+      top: true,
+      minimum: const EdgeInsets.only(top: 8),
+      child: Padding(
+        // Keep the pill clear of any bar above and never clipped at the top.
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Container(
+          padding: const EdgeInsets.only(left: 14, right: 4, top: 4, bottom: 4),
+          decoration: BoxDecoration(
+            color: dark ? AppTheme.cardDark : Colors.white,
+            borderRadius: BorderRadius.circular(100),
+            border: Border.all(width: 1, color: borderColor),
+            boxShadow: [
+              BoxShadow(color: shadowColor, blurRadius: 14, offset: const Offset(0, 4)),
+            ],
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.sort, size: 18, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Text('Sort by', style: small?.copyWith(color: AppTheme.muted)),
+              const SizedBox(width: 4),
+              picker(primary, (p) {
+                // Keep the two keys different.
+                final s = p == secondary ? primary : secondary;
+                state.setSort(p, s);
+              }),
+              const SizedBox(width: 4),
+              Text('then', style: small?.copyWith(color: AppTheme.muted)),
+              const SizedBox(width: 4),
+              picker(secondary, (s) => state.setSort(primary, s), exclude: primary),
+              IconButton(
+                tooltip: 'How the priority score works',
+                icon: Icon(Icons.info_outline,
+                    size: 20, color: theme.colorScheme.onSurfaceVariant),
+                onPressed: () => showScoreInfo(context, null, null),
+              ),
+            ]),
+          ),
         ),
-        IconButton(
-          tooltip: 'How the priority score works',
-          icon: const Icon(Icons.info_outline),
-          onPressed: () => showScoreInfo(context, null, null),
-        ),
-      ]),
+      ),
     );
   }
 }
@@ -172,69 +265,257 @@ class TaskTile extends StatelessWidget {
     final theme = Theme.of(context);
     final state = context.read<AppState>();
     final overdue = task.isOverdue(now);
-    final dueColor = overdue || atRisk ? AppTheme.atRiskColor : theme.colorScheme.onSurfaceVariant;
+    final dueColor = overdue || atRisk ? AppTheme.atRiskColor : AppTheme.muted;
 
+    // Clean inline metadata line, all in muted slate; only the ScoreBadge and
+    // overlap warnings stay highlighted.
     final details = <String>[
       if (task.hasFixedStart)
         'Starts ${formatDeadline(task.startAt!, now)}'
       else
         formatMinutes(task.plannedMinutes),
       if (task.hasFixedStart) formatMinutes(task.plannedMinutes),
-      if (task.hasWindow)
-        'between ${formatDeadline(task.earliestStart!, now)} and ${formatDeadline(task.deadline, now)}',
       if (!task.allowSplit && !task.hasFixedStart) 'one block',
-      'importance ${task.importance}/5',
+      'Importance ${task.importance}/5',
       if (task.postponeCount > 0) 'postponed ${task.postponeCount}×',
     ];
+    final meta = [
+      'Due ${formatDeadline(task.deadline, now)}',
+      ...details,
+    ].join(' · ');
 
-    return ListTile(
-      leading: IconButton(
-        tooltip: 'Mark done',
-        icon: Icon(Icons.radio_button_unchecked, color: AppTheme.scoreColor(score)),
-        onPressed: () => completeTaskFlow(context, task),
+    // Inline glyphs at the end of the metadata line: recurrence + reminder.
+    final trailingIcons = <IconData>[
+      if (task.recurrence.isRecurring) Icons.repeat_rounded,
+      if (task.reminderMinutesBefore != null) Icons.notifications_none_rounded,
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: LiquidGlassCard(
+        onTap: () => openTaskEditor(context, task),
+        padding: const EdgeInsets.fromLTRB(16, 14, 6, 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: _CompletionRing(
+                color: AppTheme.scoreColor(score),
+                onTap: () => completeTaskFlow(context, task),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    if (overlaps.isNotEmpty) ...[
+                      Icon(Icons.warning_amber_rounded, size: 16, color: AppTheme.overlapColor),
+                      const SizedBox(width: 4),
+                    ],
+                    Expanded(
+                      child: Text(
+                        task.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ScoreBadge(task: task, score: score, breakdown: state.scoreBreakdownOf(task)),
+                  ]),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${overdue ? 'Overdue · ' : ''}$meta',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: overdue ? AppTheme.atRiskColor : dueColor,
+                            letterSpacing: -0.05,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (trailingIcons.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        for (final i in trailingIcons) ...[
+                          Icon(i, size: 13, color: AppTheme.muted),
+                          const SizedBox(width: 3),
+                        ],
+                      ],
+                    ],
+                  ),
+                  if (overlaps.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    OverlapWarning(overlaps: overlaps),
+                  ],
+                  if (atRisk && !overdue) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      plannedFinish == null
+                          ? (task.allowSplit
+                              ? "Won't fit in your schedule"
+                              : 'No free block of ${formatMinutes(task.plannedMinutes)} · allow splitting?')
+                          : 'Will finish ${formatDeadline(plannedFinish!, now)} — after deadline',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: AppTheme.atRiskColor, letterSpacing: -0.05),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            _TaskMenu(task: task),
+          ],
+        ),
       ),
-      title: Row(children: [
-        if (overlaps.isNotEmpty) ...[
-          const Icon(Icons.warning_amber_rounded, size: 18, color: AppTheme.overlapColor),
-          const SizedBox(width: 4),
-        ],
-        Expanded(child: Text(task.title)),
-        const SizedBox(width: 8),
-        ScoreBadge(task: task, score: score, breakdown: state.scoreBreakdownOf(task)),
-      ]),
-      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Flexible(
-            child: Text(
-              '${overdue ? 'Overdue · ' : ''}Due ${formatDeadline(task.deadline, now)}',
-              style: TextStyle(color: dueColor),
-              overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+/// iOS-style hollow completion ring: a clean 24px circle with a 2px
+/// priority-colored border and no glyph, so pending tasks don't look done.
+/// While pressed, a faint check fades in as a tap affordance.
+class _CompletionRing extends StatefulWidget {
+  final Color color;
+  final VoidCallback onTap;
+
+  const _CompletionRing({required this.color, required this.onTap});
+
+  @override
+  State<_CompletionRing> createState() => _CompletionRingState();
+}
+
+class _CompletionRingState extends State<_CompletionRing> {
+  bool _held = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Mark done',
+      child: SizedBox(
+      width: 24,
+      height: 24,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(100),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            widget.onTap();
+          },
+          onHighlightChanged: (v) => setState(() => _held = v),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(width: 2, color: widget.color),
+              color: _held ? widget.color.withValues(alpha: 0.10) : Colors.transparent,
+            ),
+            child: Center(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 120),
+                opacity: _held ? 0.65 : 0,
+                child: Icon(Icons.check_rounded, size: 14, color: widget.color),
+              ),
             ),
           ),
-          if (task.recurrence.isRecurring) ...[
-            const SizedBox(width: 6),
-            Icon(Icons.repeat, size: 14, color: theme.colorScheme.onSurfaceVariant),
-          ],
-          if (task.reminderMinutesBefore != null) ...[
-            const SizedBox(width: 4),
-            Icon(Icons.notifications_none, size: 14, color: theme.colorScheme.onSurfaceVariant),
-          ],
-        ]),
-        Text(details.join(' · ')),
-        if (overlaps.isNotEmpty) OverlapWarning(overlaps: overlaps),
-        if (atRisk && !overdue)
-          Text(
-            plannedFinish == null
-                ? (task.allowSplit
-                    ? "Won't fit in your schedule"
-                    : 'No free block of ${formatMinutes(task.plannedMinutes)} · allow splitting?')
-                : 'Will finish ${formatDeadline(plannedFinish!, now)} — after deadline',
-            style: const TextStyle(color: AppTheme.atRiskColor),
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+/// Crisp high-contrast pastel alert card: flat pastel fill, darker text of the
+/// same hue, 1px pastel border and a soft diffused shadow.
+class _PastelAlertCard extends StatelessWidget {
+  final EdgeInsetsGeometry margin;
+  final Color fill;
+  final Color textColor;
+  final Color borderColor;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final IconData? trailing;
+  final VoidCallback? onTap;
+
+  const _PastelAlertCard({
+    required this.margin,
+    required this.fill,
+    required this.textColor,
+    required this.borderColor,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: margin,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(width: 1, color: borderColor),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
-      ]),
-      isThreeLine: true,
-      onTap: () => openTaskEditor(context, task),
-      trailing: _TaskMenu(task: task),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 14, top: 12, bottom: 12, right: 10),
+            child: Row(children: [
+              Icon(icon, size: 22, color: textColor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            color: textColor,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                          ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: textColor.withValues(alpha: 0.80),
+                            letterSpacing: -0.05,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[
+                const SizedBox(width: 8),
+                Icon(trailing, size: 20, color: textColor),
+              ],
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -247,6 +528,10 @@ class _TaskMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.read<AppState>();
     return PopupMenuButton<String>(
+      icon: Icon(Icons.more_vert,
+          size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 0),
       onSelected: (v) async {
         switch (v) {
           case 'done':

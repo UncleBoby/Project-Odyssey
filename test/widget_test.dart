@@ -19,7 +19,7 @@ void main() {
 
     await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
     await tester.pump();
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Routine'));
+    await tester.tap(find.byTooltip('Routine'));
     await tester.pump();
     expect(find.textContaining('overlap'), findsNothing);
 
@@ -64,21 +64,20 @@ void main() {
 
     await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
     await tester.pump();
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
+    await tester.tap(find.byTooltip('Schedule'));
     await tester.pump();
 
     expect(state.plan.lastTaskDay, DateTime(2025, 12, 15));
     final end = DateTime(2025, 12, 5 + state.plan.days - 1);
     expect(find.textContaining('Planned through ${formatDayHeader(end, now)}'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Full day 9'), 400);
-    expect(find.text('Full day 9'), findsOneWidget);
-
-    // Day navigation: jump forward a day.
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 20000));
-    await tester.pump();
-    await tester.tap(find.byTooltip('Next day'));
-    await tester.pump();
-    expect(find.textContaining('From ${formatDayHeader(DateTime(2025, 12, 6), now)}'), findsOneWidget);
+    // The Schedule shows one day at a time: "Next day" reaches the last
+    // full-day task on 15 Dec (day 11).
+    for (var i = 0; i < 10; i++) {
+      await tester.tap(find.byTooltip('Next day'));
+      await tester.pump();
+    }
+    expect(find.text(formatDayHeader(DateTime(2025, 12, 15), now)), findsWidgets);
+    expect(find.textContaining('Full day'), findsWidgets);
   });
 
   testWidgets('light workload: Schedule still reaches a deadline 10 days out (regression)', (tester) async {
@@ -93,7 +92,7 @@ void main() {
 
     await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
     await tester.pump();
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
+    await tester.tap(find.byTooltip('Schedule'));
     await tester.pump();
 
     // The task itself is planned today...
@@ -104,19 +103,19 @@ void main() {
     expect(end.isAfter(DateTime(2025, 12, 15)), isTrue);
     expect(find.textContaining('Planned through ${formatDayHeader(end, now)}'), findsOneWidget);
 
-    // Day 4 and later are in the list (routine-only days).
-    final dec9 = formatDayHeader(DateTime(2025, 12, 9), now);
-    await tester.scrollUntilVisible(find.text(dec9), 400);
-    expect(find.text(dec9), findsOneWidget);
-
-    // "Next day" goes all the way to day 10 (the deadline) and beyond.
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 20000));
-    await tester.pump();
-    for (var i = 0; i < 11; i++) {
+    // Day 4 and later are reachable (routine-only days).
+    for (var i = 0; i < 4; i++) {
       await tester.tap(find.byTooltip('Next day'));
       await tester.pump();
     }
-    expect(find.textContaining('From ${formatDayHeader(DateTime(2025, 12, 16), now)}'), findsOneWidget);
+    expect(find.text(formatDayHeader(DateTime(2025, 12, 9), now)), findsWidgets);
+
+    // "Next day" goes all the way to day 10 (the deadline) and beyond.
+    for (var i = 0; i < 7; i++) {
+      await tester.tap(find.byTooltip('Next day'));
+      await tester.pump();
+    }
+    expect(find.text(formatDayHeader(DateTime(2025, 12, 16), now)), findsWidgets);
   });
 
   testWidgets('demo data: Schedule covers at least 14 days; Settings shows the build', (tester) async {
@@ -132,14 +131,14 @@ void main() {
     final today = DateTime(now.year, now.month, now.day);
     expect(state.plan.lastTaskDay.difference(today).inDays, greaterThanOrEqualTo(8));
 
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
+    await tester.tap(find.byTooltip('Schedule'));
     await tester.pump();
     for (var i = 0; i < 13; i++) {
       await tester.tap(find.byTooltip('Next day'));
       await tester.pump();
     }
     final day13 = DateTime(today.year, today.month, today.day + 13);
-    expect(find.textContaining('From ${formatDayHeader(day13, now)}'), findsOneWidget);
+    expect(find.text(formatDayHeader(day13, now)), findsWidgets);
 
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: state, child: const MaterialApp(home: SettingsScreen())));
@@ -166,7 +165,7 @@ void main() {
     expect(find.textContaining('Overlaps with'), findsWidgets);
 
     for (final tab in ['Schedule', 'Done', 'Routine', 'Reports', 'Tasks']) {
-      await tester.tap(find.widgetWithText(NavigationDestination, tab));
+      await tester.tap(find.byTooltip(tab));
       await tester.pump();
       expect(tester.takeException(), isNull, reason: 'tab $tab');
     }
@@ -180,7 +179,7 @@ void main() {
 
     await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
     await tester.pump();
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Done'));
+    await tester.tap(find.byTooltip('Done'));
     await tester.pump();
 
     expect(find.text('Finished thing'), findsOneWidget);

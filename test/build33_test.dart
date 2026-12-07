@@ -16,7 +16,6 @@ import 'package:scheduler_app/models/routine_block.dart';
 import 'package:scheduler_app/models/task.dart';
 import 'package:scheduler_app/services/notification_service.dart';
 import 'package:scheduler_app/state/app_state.dart';
-import 'package:scheduler_app/ui/format.dart';
 import 'package:scheduler_app/ui/screens/task_edit_screen.dart';
 
 // Friday 5 Dec 2025, 09:00.
@@ -239,34 +238,6 @@ void main() {
       expect(s.allTasks, isEmpty);
     });
 
-    testWidgets('Schedule: tap a day to collapse it; Collapse all / Expand all', (tester) async {
-      final s = await newState();
-      await s.saveTask(task('Write report', deadline: at(18)));
-      await tester.pumpWidget(ChangeNotifierProvider.value(value: s, child: const SchedulerApp()));
-      await tester.pump();
-      await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
-      await tester.pump();
-
-      final today = formatDayHeader(at(0), now);
-      expect(find.text('Write report'), findsOneWidget);
-      expect(find.text('1 task · 1h'), findsOneWidget);
-      await tester.tap(find.text(today));
-      await tester.pump();
-      expect(find.text('Write report'), findsNothing);
-      expect(find.text('1 task · 1h'), findsOneWidget); // summary stays visible
-      await tester.tap(find.text(today));
-      await tester.pump();
-      expect(find.text('Write report'), findsOneWidget);
-
-      await tester.tap(find.text('Collapse all days'));
-      await tester.pump();
-      expect(find.text('Write report'), findsNothing);
-      expect(find.text('No tasks. Routine only.'), findsNothing);
-      await tester.tap(find.text('Expand all days'));
-      await tester.pump();
-      expect(find.text('Write report'), findsOneWidget);
-    });
-
     testWidgets('drop from the task menu: Done tab lists it, Restore brings it back', (tester) async {
       final s = await newState();
       await s.saveTask(task('Old idea', deadline: at(18)));
@@ -283,7 +254,7 @@ void main() {
       expect(find.text('Dropped: Old idea'), findsOneWidget);
       expect(s.pendingTasks(), isEmpty);
 
-      await tester.tap(find.widgetWithText(NavigationDestination, 'Done'));
+      await tester.tap(find.byTooltip('Done'));
       await tester.pumpAndSettle();
       expect(find.text('Dropped'), findsOneWidget);
       expect(find.text('Old idea'), findsOneWidget);

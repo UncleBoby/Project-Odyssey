@@ -1,3 +1,4 @@
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -9,7 +10,7 @@ import '../../state/app_state.dart';
 import '../format.dart';
 import '../theme.dart';
 
-/// Small coloured "82" pill showing the priority score. Tap for the breakdown.
+/// Small crisp pastel pill showing the priority score. Tap for the breakdown.
 class ScoreBadge extends StatelessWidget {
   final Task task;
   final int score;
@@ -17,21 +18,42 @@ class ScoreBadge extends StatelessWidget {
 
   const ScoreBadge({super.key, required this.task, required this.score, required this.breakdown});
 
+  /// Solid pastel fill + bold text of the same hue, per score band.
+  static const _bands = <ScoreBand, (Color, Color)>{
+    ScoreBand.critical: (Color(0xFFFEF2F2), Color(0xFFDC2626)),
+    ScoreBand.high: (Color(0xFFFFF7ED), Color(0xFFEA580C)),
+    ScoreBand.medium: (Color(0xFFEFF6FF), Color(0xFF2563EB)),
+    ScoreBand.low: (Color(0xFFF0FDF4), Color(0xFF16A34A)),
+  };
+
   @override
   Widget build(BuildContext context) {
-    final color = AppTheme.scoreColor(score);
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => showScoreInfo(context, task, breakdown),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          border: Border.all(color: color),
-          borderRadius: BorderRadius.circular(12),
+    final (fill, fg) = _bands[scoreBand(score)]!;
+    final pill = BorderRadius.circular(100);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: pill,
+        onTap: () => showScoreInfo(context, task, breakdown),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: pill,
+            border: Border.all(width: 1, color: fg.withValues(alpha: 0.25)),
+          ),
+          child: Text(
+            '$score',
+            style: TextStyle(
+              color: fg,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              letterSpacing: 0.2,
+            ),
+          ),
         ),
-        child: Text('$score',
-            style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13)),
       ),
     );
   }
@@ -129,23 +151,28 @@ class OverlapWarning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.overlapColor);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      for (final o in overlaps.take(3))
-        Row(children: [
-          const Icon(Icons.warning_amber_rounded, size: 14, color: AppTheme.overlapColor),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              'Overlaps with ${o.otherName}${o.routine != null ? ' (routine)' : ''} · '
-              '${formatTime(o.start)}–${formatTime(o.end)}',
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fg = dark ? _litOverlap : AppTheme.overlapText;
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: fg, letterSpacing: -0.05);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final o in overlaps.take(3))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: _OverlapPill(
+              leading: _OverlapIcon(dark: dark, fg: fg),
+              text: 'Overlaps with ${o.otherName}${o.routine != null ? ' (routine)' : ''} · '
+                  '${formatTime(o.start)}–${formatTime(o.end)}',
+              fg: fg,
+              dark: dark,
               style: style,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
-        ]),
-      if (overlaps.length > 3) Text('+${overlaps.length - 3} more overlaps', style: style),
-    ]);
+        if (overlaps.length > 3) Text('+${overlaps.length - 3} more overlaps', style: style),
+      ],
+    );
   }
 }
 
@@ -159,24 +186,87 @@ class RoutineOverlapWarning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.overlapColor);
-    final shown = day == null ? overlaps : overlaps.where((o) => o.occursOn(day!)).toList();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      for (final o in shown.take(3))
-        Row(children: [
-          const Icon(Icons.warning_amber_rounded, size: 14, color: AppTheme.overlapColor),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              'Overlaps with ${o.other.name} · '
-              '${formatMinuteOfDay(o.startMinute % 1440)}–${formatMinuteOfDay(o.endMinute % 1440)}'
-              '${day == null ? ' · ${formatWeekdays(o.weekdays)}' : ''}',
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fg = dark ? _litOverlap : AppTheme.overlapText;
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: fg, letterSpacing: -0.05);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final o in shown.take(3))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: _OverlapPill(
+              leading: _OverlapIcon(dark: dark, fg: fg),
+              text: 'Overlaps with ${o.other.name} · '
+                  '${formatMinuteOfDay(o.startMinute % 1440)}–${formatMinuteOfDay(o.endMinute % 1440)}'
+                  '${day == null ? ' · ${formatWeekdays(o.weekdays)}' : ''}',
+              fg: fg,
+              dark: dark,
               style: style,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
-        ]),
-      if (shown.length > 3) Text('+${shown.length - 3} more overlaps', style: style),
-    ]);
+        if (shown.length > 3) Text('+${shown.length - 3} more overlaps', style: style),
+      ],
+    );
+  }
+
+  List<RoutineOverlap> get shown => day == null ? overlaps : overlaps.where((o) => o.occursOn(day!)).toList();
+}
+
+/// Brightened amber used for warning text on dark obsidian glass.
+const _litOverlap = Color(0xFFFFB172);
+
+/// Clean flat amber warning pill: pastel fill, crisp text, no shadows.
+class _OverlapPill extends StatelessWidget {
+  final Widget leading;
+  final String text;
+  final Color fg;
+  final bool dark;
+  final TextStyle? style;
+
+  const _OverlapPill({required this.leading, required this.text, required this.fg, required this.dark, this.style});
+
+  @override
+  Widget build(BuildContext context) {
+    final pill = BorderRadius.circular(100);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        borderRadius: pill,
+        color: dark ? fg.withValues(alpha: 0.14) : AppTheme.overlapFill,
+        border: Border.all(
+          width: 1,
+          color: dark ? fg.withValues(alpha: 0.30) : AppTheme.overlapBorder,
+        ),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        leading,
+        const SizedBox(width: 5),
+        Flexible(child: Text(text, style: style, overflow: TextOverflow.ellipsis)),
+      ]),
+    );
+  }
+}
+
+/// SF-style rounded warning glyph inside a tiny tinted disc.
+class _OverlapIcon extends StatelessWidget {
+  final bool dark;
+  final Color fg;
+  const _OverlapIcon({required this.dark, required this.fg});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 15,
+      height: 15,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: fg.withValues(alpha: dark ? 0.28 : 0.20),
+      ),
+      child: Center(
+        child: Icon(Icons.warning_amber_rounded, size: 10, color: fg),
+      ),
+    );
   }
 }

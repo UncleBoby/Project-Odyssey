@@ -306,6 +306,31 @@ class AppState extends ChangeNotifier {
     await _changed(saveTasks: false, saveRoutines: true);
   }
 
+  /// Skip a routine for one date only: its occurrence disappears from that
+  /// day (freeing the time for tasks) while every future day keeps its
+  /// regular schedule. Idempotent — skipping twice is a no-op.
+  Future<void> skipRoutineForDate(String routineId, DateTime date) async {
+    final i = _routines.indexWhere((r) => r.id == routineId);
+    if (i < 0) return;
+    final r = _routines[i];
+    final key = RoutineBlock.dateKey(date);
+    if (r.skippedDates.contains(key)) return;
+    _routines[i] = r.copyWith(skippedDates: [...r.skippedDates, key]);
+    await _changed(saveTasks: false, saveRoutines: true);
+  }
+
+  /// Undo of [skipRoutineForDate]: the routine's occurrence on that date is
+  /// back and the schedule is rebuilt around it.
+  Future<void> unskipRoutineForDate(String routineId, DateTime date) async {
+    final i = _routines.indexWhere((r) => r.id == routineId);
+    if (i < 0) return;
+    final r = _routines[i];
+    final key = RoutineBlock.dateKey(date);
+    if (!r.skippedDates.contains(key)) return;
+    _routines[i] = r.copyWith(skippedDates: r.skippedDates.where((d) => d != key).toList());
+    await _changed(saveTasks: false, saveRoutines: true);
+  }
+
   // --------------------------------------------------------------- settings
 
   Future<void> updateSettings(AppSettings s) async {

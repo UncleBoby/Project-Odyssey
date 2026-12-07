@@ -108,6 +108,9 @@ class Plan {
 /// * Routine blocks are never used for tasks, except routines marked
 ///   [RoutineBlock.allowTaskOverlap] (e.g. a prayer that can be done during
 ///   an outing): those don't block any time.
+/// * A routine skipped for a date ([RoutineBlock.skippedDates]) does not
+///   appear on that date and doesn't block its time there; future days are
+///   unaffected.
 /// * A task with an earliest start ([Task.earliestStart]) is only placed
 ///   between that time and its deadline window (never before it).
 /// * Earliest deadline first (overdue first); ties go to the higher priority score.
@@ -213,7 +216,9 @@ class Planner {
       final windowStart = day.add(Duration(minutes: dayStart));
       final windowEnd = day.add(Duration(minutes: dayEnd));
 
-      final routinesToday = routines.where((r) => r.occursOn(day));
+      // A routine skipped for this date is simply not there today.
+      final routinesToday =
+          routines.where((r) => r.occursOn(day) && !r.isSkippedOn(day));
       for (final r in routinesToday) {
         slots.add(ScheduledSlot.routine(r, r.startOn(day), r.endOn(day)));
       }
