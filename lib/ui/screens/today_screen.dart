@@ -10,6 +10,7 @@ import '../format.dart';
 import '../theme.dart';
 import '../widgets/badges.dart';
 import '../widgets/task_actions.dart';
+import '../widgets/toast.dart';
 
 /// The plan, one day at a time: the selected day's routines and tasks grouped
 /// inside ONE unified LiquidGlassCard bubble, navigated with the day switcher.
@@ -552,15 +553,7 @@ class _SlotRow extends StatelessWidget {
 
   /// Confirmation toast shown after a routine is skipped.
   void _showSkippedSnackBar(BuildContext context, String name, bool isToday) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-        content: Text(
-          isToday ? 'Skipped "$name" for today' : 'Skipped "$name" for this day',
-        ),
-      ),
-    );
+    showToast(context, isToday ? 'Skipped "$name" for today' : 'Skipped "$name" for this day', bottom: 96);
   }
 
   void _showTaskActions(BuildContext context) {

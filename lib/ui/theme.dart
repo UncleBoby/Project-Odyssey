@@ -114,6 +114,8 @@ class AppTheme {
         ),
         actionTextColor: accent,
       ),
+      // Soft grey fill behind filled text fields; typed text uses onSurface.
+      inputDecorationTheme: const InputDecorationTheme(fillColor: Color(0xFFF3F4F6)),
       dividerTheme: DividerThemeData(
         color: scheme.onSurface.withValues(alpha: 0.08),
         thickness: 1,
@@ -197,6 +199,9 @@ class AppTheme {
         ),
         actionTextColor: accent,
       ),
+      // Faint light tint behind filled text fields, so the light typed
+      // text stays readable on the dark card.
+      inputDecorationTheme: InputDecorationTheme(fillColor: Colors.white.withValues(alpha: 0.08)),
       dividerTheme: DividerThemeData(
         color: Colors.white.withValues(alpha: 0.10),
         thickness: 1,

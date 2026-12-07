@@ -13,6 +13,7 @@ import '../format.dart';
 import '../theme.dart';
 import '../widgets/badges.dart';
 import '../widgets/task_actions.dart';
+import '../widgets/toast.dart';
 
 /// When a task can happen.
 enum _Timing {
@@ -92,7 +93,7 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     if (!_formKey.currentState!.validate()) return;
     final problem = _windowError;
     if (problem != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+      showToast(context, problem, bottom: 24);
       return;
     }
     final task = _draft.copyWith(
@@ -176,7 +177,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                   decoration: InputDecoration(
                     labelText: 'Task',
                     filled: true,
-                    fillColor: const Color(0xFFF3F4F6),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide.none,
@@ -402,7 +402,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                   labelText: 'Notes (optional)',
                   alignLabelWithHint: true,
                   filled: true,
-                  fillColor: const Color(0xFFF3F4F6),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,

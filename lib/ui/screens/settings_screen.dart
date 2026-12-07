@@ -7,6 +7,7 @@ import '../../models/app_settings.dart';
 import '../../state/app_state.dart';
 import '../format.dart';
 import '../theme.dart';
+import '../widgets/toast.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -92,9 +93,7 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () async {
                   final n = await state.setSplitForAll(s.splitByDefault);
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text('Updated $n task${n == 1 ? '' : 's'}'),
-                  ));
+                  showToast(context, 'Updated $n task${n == 1 ? '' : 's'}', bottom: 24);
                 },
               ),
             ]),
@@ -127,10 +126,8 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () async {
                   final ok = await state.requestNotificationPermission(exactAlarms: true);
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content:
-                        Text(ok ? 'Notifications allowed' : 'Notifications are off — enable them in Android settings'),
-                  ));
+                  showToast(context, ok ? 'Notifications allowed' : 'Notifications are off — enable them in Android settings',
+                      bottom: 24);
                 },
               ),
               const _RowDivider(),
